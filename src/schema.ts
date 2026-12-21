@@ -1,4 +1,4 @@
-/** Idempotent, so it can run at every start. */
+/** Run once, when the database is empty. */
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS restaurants (
     id text PRIMARY KEY, name text NOT NULL, city text NOT NULL, cuisine text NOT NULL,

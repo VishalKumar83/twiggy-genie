@@ -42,10 +42,16 @@ function fromPglite(lite: PGlite): Db {
   return { ...queryable(lite), tx: (fn) => lite.transaction((t) => fn(queryable(t))), close: () => lite.close() };
 }
 
+/** Creates and fills an empty database once, even when several instances start together. */
 async function initialise(db: Db) {
-  for (const statement of SCHEMA) await db.query(statement);
-  const [row] = await db.query('SELECT count(*)::int AS n FROM dishes');
-  if (row!.n === 0) await db.tx(seed);
+  const ready = async (q: Queryable) => (await q.query("SELECT to_regclass('group_links') IS NOT NULL AS yes"))[0]!.yes;
+  if (await ready(db)) return db;
+  await db.tx(async (q) => {
+    await q.query('SELECT pg_advisory_xact_lock(7421)');
+    if (await ready(q)) return;
+    for (const statement of SCHEMA) await q.query(statement);
+    await seed(q);
+  });
   return db;
 }
 

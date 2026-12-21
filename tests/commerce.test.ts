@@ -20,6 +20,11 @@ const pick = async (fn: (d: Dish) => boolean, city = 'Bengaluru', open = true) =
   })!;
 };
 
+it('turns on row security for every table', async () => {
+  const open = await db.query("SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND NOT relrowsecurity");
+  expect(open).toEqual([]);
+});
+
 describe('search', () => {
   it('applies every filter and computes ETA as preparation plus travel', async () => {
     const user = await newUser(db);
