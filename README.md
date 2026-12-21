@@ -2,7 +2,7 @@
 
 Order food by saying what you feel like: "something spicy under ₹300 in 30 minutes, no peanuts." Use Twiggy's own web agent, Genie, or any assistant that speaks MCP. The server checks every dish against the user's diet and allergies, and no order is placed without a confirmation.
 
-**Live app:** _added after deployment_
+**Live app:** https://twiggy-genie-gold.vercel.app (MCP endpoint: `https://twiggy-genie-gold.vercel.app/mcp`)
 
 [ARCHITECTURE.md](ARCHITECTURE.md) has the diagram, data model and trade-offs.
 
@@ -31,16 +31,17 @@ The dataset loads on first start into an embedded Postgres in `.data/`. To use y
 | --- | --- |
 | `npm test` | Runs the test suites |
 | `npm run eval` | Runs the 40 sample intents |
+| `npm run smoke -- URL` | Checks a running deployment from outside |
 | `npm run build` | Type-checks and builds the web app |
 
 ## Connect over MCP
 
-The endpoint is `/mcp` (Streamable HTTP) with a bearer token per user.
+The endpoint is `/mcp` (Streamable HTTP) with a bearer token per user. The examples use the live site; for a local server, use `http://localhost:8787`.
 
 **Get a test token:**
 
 ```sh
-curl -X POST http://localhost:8787/api/eval/token \
+curl -X POST https://twiggy-genie-gold.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -50,14 +51,14 @@ This creates a new user and returns `{"token": "..."}`, valid for one day. For y
 **MCP Inspector:**
 
 ```sh
-npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport http \
+npx @modelcontextprotocol/inspector --cli https://twiggy-genie-gold.vercel.app/mcp --transport http \
   --header "Authorization: Bearer TOKEN" --method tools/list
 ```
 
 **Cursor**, in `mcp.json`:
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "http://localhost:8787/mcp", "headers": { "Authorization": "Bearer TOKEN" } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-genie-gold.vercel.app/mcp", "headers": { "Authorization": "Bearer TOKEN" } } } }
 ```
 
 **Claude Desktop**, in `claude_desktop_config.json`, through a bridge that adds the header:
@@ -67,7 +68,7 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport 
   "mcpServers": {
     "twiggy": {
       "command": "npx",
-      "args": ["mcp-remote", "http://localhost:8787/mcp", "--header", "Authorization:${TWIGGY_AUTH}"],
+      "args": ["mcp-remote", "https://twiggy-genie-gold.vercel.app/mcp", "--header", "Authorization:${TWIGGY_AUTH}"],
       "env": { "TWIGGY_AUTH": "Bearer TOKEN" }
     }
   }
@@ -130,7 +131,7 @@ How to read this:
 The repo is ready for Vercel with any Postgres.
 
 1. Import the repo in Vercel. `vercel.json` has the settings.
-2. Set `DATABASE_URL`. On Supabase, use the transaction pooler string. Tables and data are created on the first request.
+2. Connect a Postgres database, which sets `DATABASE_URL`. The live site uses Neon from the Vercel Marketplace, in Singapore next to the server. Tables and data are created on the first request.
 3. Optionally set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL`.
 
 A daily cron calls `/api/health`, which reads the database, so a free-tier database does not go idle.

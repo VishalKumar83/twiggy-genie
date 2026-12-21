@@ -37,6 +37,7 @@
     "start": "node --env-file-if-exists=.env --import tsx src/server.ts",
     "typecheck": "tsc -p . && tsc -p web",
     "test": "vitest run",
+    "smoke": "tsx scripts/smoke.ts",
     "eval": "node --env-file-if-exists=.env --import tsx evals/run.ts"
   },
   "description": "Food ordering by conversation: a commerce API, an MCP server and the Genie web agent."
