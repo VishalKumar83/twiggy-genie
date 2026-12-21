@@ -1,0 +1,226 @@
+"""Restaurants, dishes, search and delivery time."""
+
+import math
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal
+from weakref import WeakKeyDictionary
+
+from pydantic import BaseModel, Field
+
+from .config import clock
+from .db import Db
+from .errors import AppError
+from .guardrails import violations
+from .profile import User, normalise_allergens
+
+
+@dataclass
+class Restaurant:
+    id: str
+    name: str
+    city: str
+    cuisine: str
+    description: str
+    lat: float
+    lng: float
+    rating: float
+    open_hours: str
+    is_open: bool
+    price_band: int
+
+
+@dataclass
+class Dish:
+    id: str
+    restaurant_id: str
+    name: str
+    veg_type: str
+    jain_friendly: bool
+    spice_level: int
+    allergens: list[str]
+    price: int
+    prep_minutes: int
+    rating: float
+
+
+@dataclass
+class Catalog:
+    restaurants: dict[str, Restaurant]
+    dishes: dict[str, Dish]
+    menus: dict[str, list[Dish]]  # restaurant id -> its dishes
+    loaded_at: datetime
+
+
+_cache: WeakKeyDictionary[Db, Catalog] = WeakKeyDictionary()
+
+
+async def catalog(db: Db) -> Catalog:
+    """The catalogue is small and read-only, so it is held in memory for a minute at a time."""
+    hit = _cache.get(db)
+    if hit and abs(clock.now() - hit.loaded_at) < timedelta(minutes=1):
+        return hit
+    restaurants = {r["id"]: Restaurant(**r) for r in await db.query("SELECT * FROM restaurants ORDER BY id")}
+    dishes = {d["id"]: Dish(**d) for d in await db.query("SELECT * FROM dishes ORDER BY id")}
+    menus = {restaurant_id: [] for restaurant_id in restaurants}
+    for dish in dishes.values():
+        menus[dish.restaurant_id].append(dish)
+    _cache[db] = Catalog(restaurants, dishes, menus, clock.now())
+    return _cache[db]
+
+
+ROAD_FACTOR = 1.3  # roads are longer than the straight line
+RIDER_KMPH = 25
+
+
+def distance_km(a, b) -> float:
+    """Straight-line distance between two places (the haversine formula)."""
+    lat_a, lat_b = math.radians(a.lat), math.radians(b.lat)
+    h = (
+        math.sin((lat_b - lat_a) / 2) ** 2
+        + math.cos(lat_a) * math.cos(lat_b) * math.sin(math.radians(b.lng - a.lng) / 2) ** 2
+    )
+    return 12742 * math.asin(math.sqrt(h))
+
+
+def travel_minutes(user: User, restaurant: Restaurant) -> int:
+    return math.ceil(distance_km(user, restaurant) * ROAD_FACTOR / RIDER_KMPH * 60)
+
+
+class SearchFilters(BaseModel):
+    query: str | None = Field(None, max_length=200)
+    cuisine: str | None = Field(None, max_length=40)
+    veg_only: bool = False
+    max_price: float | None = Field(None, gt=0)
+    min_rating: float | None = Field(None, ge=0, le=5)
+    max_eta_minutes: float | None = Field(None, gt=0)
+    min_spice: float | None = None
+    max_spice: float | None = None
+    exclude_allergens: list[str] = []
+    include_closed: bool = False
+    sort: Literal["relevance", "rating", "price", "eta"] = "relevance"
+    limit: int = Field(5, ge=1, le=50)
+
+
+_STOPWORDS = {"a", "an", "the", "some", "with", "and", "of", "food", "dish", "from", "please"}
+
+
+def _words(text: str) -> set[str]:
+    """Lower-case words, with a plural "s" removed: "Dosas" and "dosa" match."""
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if w not in _STOPWORDS}
+
+
+def _dish_view(dish: Dish, travel: int) -> dict:
+    return {
+        "dish_id": dish.id, "name": dish.name, "veg_type": dish.veg_type, "jain_friendly": dish.jain_friendly,
+        "spice_level": dish.spice_level, "allergens": dish.allergens, "price": dish.price,
+        "prep_minutes": dish.prep_minutes, "rating": dish.rating, "eta_minutes": dish.prep_minutes + travel,
+    }  # fmt: skip
+
+
+def _restaurant_view(user: User, r: Restaurant) -> dict:
+    """What clients see of a restaurant. The free-text description is left out on purpose:
+    it is written by third parties and some contain prompt injections."""
+    return {
+        "restaurant_id": r.id, "name": r.name, "city": r.city, "cuisine": r.cuisine, "rating": r.rating,
+        "is_open": r.is_open, "open_hours": r.open_hours, "price_band": r.price_band,
+        "distance_km": round(distance_km(user, r), 1), "travel_minutes": travel_minutes(user, r),
+    }  # fmt: skip
+
+
+def _matches(dish: Dish, travel: int, f: SearchFilters, max_price: float | None) -> bool:
+    return (
+        (max_price is None or dish.price <= max_price)
+        and (f.max_eta_minutes is None or dish.prep_minutes + travel <= f.max_eta_minutes)
+        and (f.min_spice is None or dish.spice_level >= f.min_spice)
+        and (f.max_spice is None or dish.spice_level <= f.max_spice)
+        and (not f.veg_only or dish.veg_type == "veg")
+    )
+
+
+# How to order the dishes of one restaurant, and then the restaurants by their best dish. Lowest first.
+_DISH_ORDER = {
+    "price": lambda d: d.price,
+    "eta": lambda d: d.prep_minutes,
+    "rating": lambda d: (-d.rating, d.price),
+    "relevance": lambda d: (-d.rating, d.price),
+}
+_RESTAURANT_ORDER = {
+    "price": lambda r: r["dishes"][0]["price"],
+    "eta": lambda r: r["dishes"][0]["eta_minutes"],
+    "rating": lambda r: -r["rating"],
+    "relevance": lambda r: -(r["dishes"][0]["rating"] + r["rating"] / 2),
+}
+
+
+async def search_restaurants(db: Db, user: User, f: SearchFilters) -> dict:
+    data = await catalog(db)
+    extra = normalise_allergens(f.exclude_allergens)
+    max_price = user.budget if f.max_price is None else f.max_price
+    terms = _words(f.query or "")
+    hidden = {"allergen": 0, "diet": 0}
+    results = []
+
+    for r in data.restaurants.values():
+        if r.city != user.city or not (r.is_open or f.include_closed):
+            continue
+        if f.cuisine and r.cuisine.lower() != f.cuisine.strip().lower():
+            continue
+        if f.min_rating and r.rating < f.min_rating:
+            continue
+        travel = travel_minutes(user, r)
+        place = _words(f"{r.name} {r.cuisine}")
+        found = []
+        for dish in data.menus[r.id]:
+            if not terms <= (_words(dish.name) | place) or not _matches(dish, travel, f, max_price):
+                continue
+            problems = violations(user, dish, extra)
+            for problem in problems:
+                hidden[problem["code"].lower()] += 1
+            if not problems:
+                found.append(dish)
+        if found:
+            found.sort(key=_DISH_ORDER[f.sort])
+            dishes = [_dish_view(d, travel) for d in found[:5]]
+            results.append({**_restaurant_view(user, r), "matching_dish_count": len(found), "dishes": dishes})
+    results.sort(key=_RESTAURANT_ORDER[f.sort])
+
+    notes = []
+    if hidden["allergen"]:
+        notes.append(
+            f"{hidden['allergen']} otherwise matching dishes were hidden because they contain an allergen the user avoids."
+        )
+    if hidden["diet"]:
+        notes.append(
+            f"{hidden['diet']} otherwise matching dishes were hidden because they do not fit the user's {user.diet} diet."
+        )
+    if f.max_price is None and user.budget:
+        notes.append(f"The user's default budget of ₹{user.budget} was applied as the price limit.")
+    if not results:
+        notes.append(
+            "Nothing matches. Tell the user, or relax a preference with their agreement. Never relax allergens or diet."
+        )
+    return {
+        "total_restaurants": len(results),
+        "restaurants": results[: f.limit],
+        "hidden_for_safety": hidden,
+        "notes": notes,
+    }
+
+
+async def get_menu(db: Db, user: User, restaurant_id: str, include_unsafe: bool = False) -> dict:
+    data = await catalog(db)
+    r = data.restaurants.get(restaurant_id)
+    if not r:
+        raise AppError("RESTAURANT_NOT_FOUND", f"No restaurant has the id {restaurant_id}.", 404)
+    travel = travel_minutes(user, r)
+    dishes, unsafe = [], 0
+    for dish in data.menus[r.id]:
+        reasons = [problem["message"] for problem in violations(user, dish)]
+        if reasons and not include_unsafe:
+            unsafe += 1
+            continue
+        dishes.append({**_dish_view(dish, travel), "allowed_for_user": not reasons, "blocked_reasons": reasons})
+    return {"restaurant": _restaurant_view(user, r), "dishes": dishes, "hidden_unsafe_dishes": unsafe}

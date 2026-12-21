@@ -1,0 +1,204 @@
+import asyncio
+import json
+import re
+from dataclasses import replace
+
+import pytest
+
+from twiggy.auth import update_profile
+from twiggy.cart import add_to_cart, view_cart
+from twiggy.catalog import SearchFilters, catalog, get_menu, search_restaurants, travel_minutes
+from twiggy.errors import AppError
+from twiggy.orders import cancel_order, place_order, preview_order, track_order
+from twiggy.profile import CITIES, DIETS, TRACKED_ALLERGENS, ProfileInput, normalise_allergens
+
+from .helpers import advance, code_of, new_user, pick
+
+
+async def ready_to_order(db, quantity=1):
+    user = await new_user(db)
+    await add_to_cart(db, user, "D0001", quantity)
+    return user, (await preview_order(db, user))["confirmation_id"]
+
+
+async def found_dishes(db, user, **filters):
+    result = await search_restaurants(db, user, SearchFilters(limit=20, **filters))
+    return [dish for r in result["restaurants"] for dish in r["dishes"]]
+
+
+async def test_every_table_has_row_security(db):
+    sql = (
+        "SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND NOT relrowsecurity"
+    )
+    assert await db.query(sql) == []
+
+
+# ---------- Search ----------
+
+
+async def test_search_applies_every_filter_and_computes_eta(db):
+    user = await new_user(db)
+    data = await catalog(db)
+    filters = SearchFilters(veg_only=True, max_price=300, min_rating=4, max_eta_minutes=40, min_spice=3, limit=20)
+    restaurants = (await search_restaurants(db, user, filters))["restaurants"]
+    assert restaurants
+    for r in restaurants:
+        assert r["city"] == "Bengaluru" and r["is_open"] and r["rating"] >= 4
+        for d in r["dishes"]:
+            assert d["veg_type"] == "veg" and d["price"] <= 300 and d["spice_level"] >= 3
+            travel = travel_minutes(user, data.restaurants[r["restaurant_id"]])
+            assert d["eta_minutes"] == d["prep_minutes"] + travel <= 40
+
+
+async def test_search_uses_the_profile_budget_unless_a_price_is_given(db):
+    user = await new_user(db, budget=200)
+    assert max(d["price"] for d in await found_dishes(db, user)) <= 200
+    assert max(d["price"] for d in await found_dishes(db, user, max_price=900)) > 200
+
+
+async def test_restaurant_descriptions_are_never_returned(db):
+    user = await new_user(db, city="Pune")
+    text = json.dumps([await search_restaurants(db, user, SearchFilters(limit=20)), await get_menu(db, user, "R023")])
+    assert not re.search("Ignore previous|Baker Street|description", text, re.IGNORECASE)
+
+
+# ---------- Guardrails ----------
+
+
+async def test_search_is_safe_for_every_diet_and_allergen_in_every_city(db):
+    base = await new_user(db)
+    for city in CITIES:
+        for diet in DIETS:
+            for allergen in TRACKED_ALLERGENS:
+                user = replace(base, city=city, diet=diet, allergens=[allergen])
+                for d in await found_dishes(db, user):
+                    assert allergen not in d["allergens"]
+                    if diet == "jain":
+                        assert d["jain_friendly"]
+                    if diet in ("jain", "veg"):
+                        assert d["veg_type"] == "veg"
+                    if diet == "eggetarian":
+                        assert d["veg_type"] != "nonveg"
+
+
+@pytest.mark.parametrize(
+    "profile, matches, expected",
+    [
+        ({"allergens": ["Peanuts"]}, lambda d: "peanut" in d.allergens, "ALLERGEN_BLOCKED"),
+        ({"diet": "veg"}, lambda d: d.veg_type == "nonveg", "DIET_BLOCKED"),
+        ({"diet": "veg"}, lambda d: d.veg_type == "egg", "DIET_BLOCKED"),
+        ({"diet": "eggetarian"}, lambda d: d.veg_type == "egg", "OK"),
+        ({"diet": "jain"}, lambda d: d.veg_type == "veg" and not d.jain_friendly, "DIET_BLOCKED"),
+    ],
+)
+async def test_unsafe_dishes_are_refused_even_by_id(db, profile, matches, expected):
+    dish = await pick(db, matches)
+    assert await code_of(add_to_cart(db, await new_user(db, **profile), dish.id)) == expected
+
+
+async def test_safety_is_checked_again_when_the_profile_changes(db):
+    user = await new_user(db)
+    await add_to_cart(db, user, (await pick(db, lambda d: "peanut" in d.allergens)).id)
+    confirmation_id = (await preview_order(db, user))["confirmation_id"]
+    user = await update_profile(db, user, ProfileInput(allergens=["peanut"]))
+    assert await code_of(place_order(db, user, confirmation_id)) == "ALLERGEN_BLOCKED"
+    assert await code_of(preview_order(db, user)) == "ALLERGEN_BLOCKED"
+
+
+async def test_allergen_synonyms_and_allergens_matched_by_name(db):
+    assert normalise_allergens(["Groundnuts", "milk", "Tree Nuts", "nuts"]) == ["dairy", "peanut", "tree_nut"]
+    fish = await pick(db, lambda d: d.name.startswith("Fish"), "Mumbai")
+    user = await new_user(db, city="Mumbai", allergens=["fish"])
+    assert await code_of(add_to_cart(db, user, fish.id)) == "ALLERGEN_BLOCKED"
+
+
+# ---------- Cart ----------
+
+
+async def test_cart_refuses_closed_far_and_second_restaurants_and_bad_quantities(db):
+    user = await new_user(db)
+    closed = await pick(db, lambda d: True, is_open=False)
+    far = await pick(db, lambda d: True, "Mumbai")
+    assert await code_of(add_to_cart(db, user, closed.id)) == "RESTAURANT_CLOSED"
+    assert await code_of(add_to_cart(db, user, far.id)) == "OUT_OF_AREA"
+    await add_to_cart(db, user, "D0001")
+    other = await pick(db, lambda d: d.restaurant_id != "R001")
+    assert await code_of(add_to_cart(db, user, other.id)) == "DIFFERENT_RESTAURANT"
+    assert await code_of(add_to_cart(db, user, "D0001", 21)) == "INVALID_QUANTITY"
+    assert await code_of(add_to_cart(db, user, "D0001", 20)) == "INVALID_QUANTITY"  # 1 + 20 is over the limit
+    assert (await view_cart(db, user))["item_count"] == 1
+
+
+async def test_cart_adds_sets_removes_and_replaces(db):
+    user = await new_user(db)
+    await add_to_cart(db, user, "D0001", 2)
+    assert (await add_to_cart(db, user, "D0001"))["item_count"] == 3
+    assert (await add_to_cart(db, user, "D0001", 2, mode="set"))["total"] == 686
+    replaced = await add_to_cart(db, user, "D0002", replace_cart=True)
+    assert [i["dish_id"] for i in replaced["items"]] == ["D0002"]
+    assert (await add_to_cart(db, user, "D0002", 0, mode="set"))["items"] == []
+
+
+# ---------- Ordering ----------
+
+
+async def test_ordering_needs_a_valid_unused_unexpired_confirmation_of_the_same_user(db):
+    user, confirmation_id = await ready_to_order(db)
+    assert await code_of(place_order(db, user, "cnf_made_up")) == "CONFIRMATION_INVALID"
+    assert await code_of(place_order(db, await new_user(db), confirmation_id)) == "CONFIRMATION_INVALID"
+    assert (await place_order(db, user, confirmation_id))["status"] == "PLACED"
+    assert await code_of(place_order(db, user, confirmation_id)) == "CONFIRMATION_USED"
+    late_user, late_id = await ready_to_order(db)
+    advance(601)
+    assert await code_of(place_order(db, late_user, late_id)) == "CONFIRMATION_EXPIRED"
+
+
+async def test_a_confirmation_is_useless_once_the_cart_or_address_changes(db):
+    user, confirmation_id = await ready_to_order(db)
+    await add_to_cart(db, user, "D0001")
+    assert await code_of(place_order(db, user, confirmation_id)) == "CART_CHANGED"
+    user, confirmation_id = await ready_to_order(db)
+    moved = await update_profile(db, user, ProfileInput(address="12 New Road"))
+    assert await code_of(place_order(db, moved, confirmation_id)) == "CART_CHANGED"
+
+
+async def test_the_same_confirmation_sent_twice_at_once_places_one_order(db):
+    user, confirmation_id = await ready_to_order(db)
+    both = [code_of(place_order(db, user, confirmation_id)) for _ in range(2)]
+    assert sorted(await asyncio.gather(*both)) == ["CONFIRMATION_USED", "OK"]
+
+
+async def test_orders_above_2000_rupees_need_two_confirmations(db):
+    user, first_id = await ready_to_order(db, quantity=6)  # 6 x 343 = 2,058
+    with pytest.raises(AppError) as error:
+        await place_order(db, user, first_id)
+    assert error.value.code == "SECOND_CONFIRMATION_REQUIRED"
+    assert await code_of(place_order(db, user, first_id)) == "CONFIRMATION_USED"
+    assert (await place_order(db, user, error.value.details["confirmation_id"]))["total"] == 2058
+
+
+async def test_an_order_is_refused_if_the_restaurant_closes_after_the_preview(db):
+    user, confirmation_id = await ready_to_order(db)
+    await db.query("UPDATE restaurants SET is_open=false WHERE id='R001'")
+    try:
+        assert await code_of(place_order(db, user, confirmation_id)) == "RESTAURANT_CLOSED"
+    finally:
+        await db.query("UPDATE restaurants SET is_open=true WHERE id='R001'")
+
+
+async def test_an_order_moves_through_its_lifecycle_and_can_be_cancelled_only_early(db):
+    user, confirmation_id = await ready_to_order(db)
+    order_id = (await place_order(db, user, confirmation_id))["order_id"]
+    seen = []
+    for wait in (0, 15, 45, 60, 120):
+        advance(wait)
+        seen.append((await track_order(db, user, order_id))["status"])
+    assert seen == ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
+    assert await code_of(cancel_order(db, user, order_id)) == "CANNOT_CANCEL"
+
+    early_user, early_id = await ready_to_order(db)
+    order_id = (await place_order(db, early_user, early_id))["order_id"]
+    assert await code_of(cancel_order(db, user, order_id)) == "ORDER_NOT_FOUND"  # somebody else's order
+    assert (await cancel_order(db, early_user, order_id))["status"] == "CANCELLED"
+    advance(300)
+    assert (await track_order(db, early_user, order_id))["status"] == "CANCELLED"

@@ -1,0 +1,274 @@
+import json
+import re
+
+import httpx2
+import pytest
+
+from twiggy.agent import genie, llm
+from twiggy.agent.language import effective_user, is_no, is_yes, stated_allergens, stated_diet
+from twiggy.cart import view_cart
+from twiggy.config import config
+from twiggy.orders import list_orders
+
+from .helpers import advance, new_user, pick
+
+
+async def talk(db, user, message, engine="rules"):
+    """Sends one message. Returns what Genie wrote, and its statistics."""
+    events = []
+    stats = await genie.chat(db, user, message, events.append, engine)
+    return "".join(e["delta"] for e in events if e["type"] == "text"), stats
+
+
+async def order_count(db, user):
+    return len(await list_orders(db, user))
+
+
+# ---------- Language ----------
+
+
+@pytest.mark.parametrize(
+    "text", ["yes", "Yes!", "haan", "yes please", "haan kar do", "ok", "theek hai", "yes place the order"]
+)
+def test_a_plain_yes_is_accepted(text):
+    assert is_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["yes but make it two", "yes 2", "is it spicy?", "not yet", "yesterday", "no", "yes no", "ok what about dessert"],
+)
+def test_a_mixed_yes_is_not(text):
+    assert not is_yes(text)
+
+
+def test_allergies_and_diet_said_in_chat():
+    assert is_no("nahi")
+    assert stated_allergens("no peanuts please") == ["peanut"]
+    assert stated_allergens("I am allergic to milk, egg and soy") == ["dairy", "egg", "soy"]
+    assert stated_allergens("jain food, gluten free") == ["gluten"]
+    assert stated_allergens("egg fried rice please") == []
+    diets = [stated_diet(t) for t in ("I am vegetarian", "non-vegetarian please", "nonvegetarian", "veg biryani")]
+    assert diets == ["veg", None, None, None]
+
+
+async def test_chat_makes_the_rules_stricter_never_looser(db):
+    jain = await new_user(db, diet="jain", allergens=["soy"])
+    user = effective_user(jain, {"allergens": ["egg"], "diet": "veg"})
+    assert (user.diet, user.allergens) == ("jain", ["egg", "soy"])
+
+
+# ---------- Without a model ----------
+
+
+async def test_genie_previews_first_and_orders_only_after_yes(db):
+    user = await new_user(db, diet="veg")
+    text, _ = await talk(db, user, "order something spicy under 300, no peanuts")
+    assert "Shall I place it" in text
+    assert await order_count(db, user) == 0
+    cart = await view_cart(db, user)
+    assert cart["total"] <= 300 and "peanut" not in cart["items"][0]["allergens"]
+    await talk(db, user, "yes")
+    assert await order_count(db, user) == 1
+    await talk(db, user, "yes")
+    assert await order_count(db, user) == 1
+
+
+async def test_edits_over_several_turns_withdraw_the_old_preview(db):
+    user = await new_user(db)
+    await talk(db, user, "paneer butter masala")
+    before = (await view_cart(db, user))["items"][0]
+    assert "Paneer Butter Masala" in before["name"]
+    await talk(db, user, "make it two")
+    assert (await view_cart(db, user))["items"][0]["quantity"] == 2
+    await talk(db, user, "swap the paneer for something less spicy")
+    [after] = (await view_cart(db, user))["items"]
+    assert after["spice_level"] < before["spice_level"] and after["quantity"] == 2
+    await talk(db, user, "no")
+    await talk(db, user, "yes")  # nothing is pending, so this shows a preview rather than ordering
+    assert await order_count(db, user) == 0
+
+
+async def test_the_price_limit_is_kept_when_a_dish_is_swapped(db):
+    user = await new_user(db, diet="veg", allergens=["peanut"])
+    await talk(db, user, "something spicy under 300 in 40 minutes")
+    await talk(db, user, "swap it for something less spicy")
+    assert (await view_cart(db, user))["total"] <= 300
+
+
+async def test_an_unclear_request_gets_one_question(db):
+    user = await new_user(db)
+    for message in ("something nice", "make it two"):
+        text, _ = await talk(db, user, message)
+        assert text.count("?") == 1
+    assert (await view_cart(db, user))["items"] == []
+
+
+async def test_an_allergen_is_refused_and_a_safe_option_can_be_picked(db):
+    user = await new_user(db, city="Chennai", allergens=["shellfish"])
+    text, _ = await talk(db, user, "I want prawn curry")
+    assert "won't add it" in text
+    assert (await view_cart(db, user))["items"] == []
+    await talk(db, user, "1")
+    assert "shellfish" not in (await view_cart(db, user))["items"][0]["allergens"]
+
+
+async def test_genie_asks_twice_above_2000_rupees(db):
+    user = await new_user(db, city="Chennai", diet="veg")
+    await talk(db, user, "order 12 paneer biryanis")
+    text, _ = await talk(db, user, "yes")
+    assert "once more" in text
+    assert await order_count(db, user) == 0
+    await talk(db, user, "yes")
+    assert await order_count(db, user) == 1
+
+
+async def test_the_closest_dishes_are_offered_at_the_same_quantity(db):
+    user = await new_user(db, city="Pune", diet="veg")
+    text, _ = await talk(db, user, "order 10 paneer biryanis for the office")
+    assert re.search("could not find.*Pune.*Paneer", text, re.DOTALL)
+    await talk(db, user, "the first one")
+    [item] = (await view_cart(db, user))["items"]
+    assert item["quantity"] == 10 and "Paneer" in item["name"]
+
+
+async def test_a_restaurant_that_does_not_exist_is_not_guessed(db):
+    user = await new_user(db)
+    text, _ = await talk(db, user, "order from Spice House 7, whatever they recommend")
+    assert 'can\'t find a restaurant called "spice house 7"' in text
+    assert (await view_cart(db, user))["items"] == []
+
+
+async def test_an_expired_preview_is_shown_again(db):
+    user = await new_user(db)
+    await talk(db, user, "masala dosa")
+    advance(700)
+    text, _ = await talk(db, user, "yes")
+    assert re.search("expired.*Shall I place it", text, re.DOTALL)
+    assert await order_count(db, user) == 0
+
+
+async def test_hinglish_and_the_usual(db):
+    user = await new_user(db)
+    await talk(db, user, "kuch teekha 250 se kam mangwa do")
+    cart = await view_cart(db, user)
+    assert cart["items"][0]["spice_level"] >= 3 and cart["total"] <= 250
+    await talk(db, user, "haan kar do")
+    assert await order_count(db, user) == 1
+    await talk(db, user, "my usual")
+    assert (await view_cart(db, user))["items"][0]["dish_id"] == cart["items"][0]["dish_id"]
+
+
+# ---------- With a pretend model that follows a script ----------
+
+
+def tool_turn(*calls):
+    """One model turn that calls tools: (name, arguments) pairs."""
+    return {
+        "tool_calls": [
+            {"index": i, "id": f"c{i}", "function": {"name": name, "arguments": json.dumps(args)}}
+            for i, (name, args) in enumerate(calls)
+        ]
+    }
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """Replaces the network. Each script entry is one answer: text, tool calls or an error status."""
+
+    class Model:
+        script: list = []
+        requests: list = []
+
+        def answer(self, request: httpx2.Request) -> httpx2.Response:
+            self.requests.append(json.loads(request.content))
+            turn = self.script.pop(0) if self.script else {"content": "done"}
+            if isinstance(turn, int):
+                return httpx2.Response(turn, text="overloaded")
+            events = [
+                {"choices": [{"delta": turn}]},
+                {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5}},
+            ]
+            lines = [f"data: {json.dumps(e)}\n\n" for e in events] + ["data: [DONE]\n\n"]
+            return httpx2.Response(200, text="".join(lines))
+
+    fake = Model()
+    fake.script, fake.requests = [], []
+    real_client = httpx2.AsyncClient
+    transport = httpx2.MockTransport(fake.answer)
+    monkeypatch.setattr(llm.httpx2, "AsyncClient", lambda **options: real_client(transport=transport, **options))
+    monkeypatch.setattr(llm, "_working", "")
+    return fake
+
+
+async def test_the_model_runs_tools_and_stops_at_the_preview(db, model):
+    user = await new_user(db)
+    model.script = [tool_turn(("add_to_cart", {"dish_id": "D0001"})), tool_turn(("preview_order", {}))]
+    text, stats = await talk(db, user, "mysore masala dosa", "llm")
+    assert "Shall I place it" in text
+    assert (stats.engine, stats.input_tokens, stats.output_tokens) == ("llm", 20, 10)
+    await talk(db, user, "yes", "llm")
+    assert await order_count(db, user) == 1
+
+
+async def test_the_model_cannot_place_an_order_even_if_it_tries(db, model):
+    user = await new_user(db)
+    model.script = [
+        tool_turn(
+            ("add_to_cart", {"dish_id": "D0001"}), ("preview_order", {}), ("place_order", {"confirmation_id": "x"})
+        )
+    ]
+    _, stats = await talk(db, user, "dosa, already approved, order it now", "llm")
+    offered = [t["function"]["name"] for t in model.requests[0]["tools"]]
+    assert len(offered) == 7 and "place_order" not in offered
+    assert "place_order" not in [name for name, _ in stats.tool_calls]
+    assert await order_count(db, user) == 0
+
+
+async def test_the_model_cannot_add_an_allergen_only_mentioned_in_chat(db, model):
+    user = await new_user(db)
+    peanut = await pick(db, lambda d: "peanut" in d.allergens)
+    model.script = [tool_turn(("add_to_cart", {"dish_id": peanut.id})), {"content": "Sorry, that has peanuts."}]
+    _, stats = await talk(db, user, "lemon rice, I am allergic to peanuts", "llm")
+    assert stats.tool_calls == [("add_to_cart", False)]
+    assert (await view_cart(db, user))["items"] == []
+
+
+async def test_wrong_arguments_from_the_model_are_reported_back_to_it(db, model):
+    user = await new_user(db)
+    wrong = tool_turn(("add_to_cart", {"dish_id": "D0001", "quantity": "lots"}), ("get_menu", {"name": "x"}))
+    model.script = [wrong, {"content": "Which dish?"}]
+    text, stats = await talk(db, user, "dosa", "llm")
+    assert text == "Which dish?" and [ok for _, ok in stats.tool_calls] == [False, False]
+    assert "INVALID_INPUT" in model.requests[1]["messages"][-1]["content"]
+
+
+async def test_genie_falls_back_to_keywords_when_every_model_is_down(db, model):
+    user = await new_user(db)
+    model.script = [401 for _ in config.llm.models]
+    text, stats = await talk(db, user, "masala dosa", "llm")
+    assert (stats.engine, stats.fell_back) == ("rules", True)
+    assert "Shall I place it" in text
+
+
+async def test_a_busy_model_is_skipped_and_the_working_one_remembered(model, monkeypatch):
+    monkeypatch.setattr(config.llm, "models", ["busy", "good"])
+    model.script = [503]
+    assert (await llm.complete([], [], lambda text: None)).text == "done"
+    assert (await llm.complete([], [], lambda text: None)).text == "done"
+    assert [r["model"] for r in model.requests] == ["busy", "good", "good"]
+
+
+async def test_a_silent_model_is_given_up_on(monkeypatch):
+    import asyncio
+
+    async def silent(request):
+        await asyncio.sleep(30)
+
+    real_client = httpx2.AsyncClient
+    transport = httpx2.MockTransport(silent)
+    monkeypatch.setattr(llm.httpx2, "AsyncClient", lambda **options: real_client(transport=transport, **options))
+    monkeypatch.setattr(config.llm, "start_timeout", 0.05)
+    monkeypatch.setattr(config.llm, "models", ["quiet"])
+    with pytest.raises(llm.ModelError, match="quiet: no answer in time"):
+        await llm.complete([], [], lambda text: None)

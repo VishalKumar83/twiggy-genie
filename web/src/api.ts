@@ -1,9 +1,4 @@
-import type { CartView } from '../../src/cart.js';
-import type { ChatEvent } from '../../src/agent/genie.js';
-import type { OrderView } from '../../src/orders.js';
-import type { User } from '../../src/profile.js';
-
-export type { CartView, ChatEvent, OrderView, User };
+export type { CartView, ChatEvent, OrderView, User } from './types';
 
 /** Signed-in users rely on an HttpOnly cookie. Only throwaway guests keep a token here, for this tab. */
 const GUEST = 'twiggy_guest';

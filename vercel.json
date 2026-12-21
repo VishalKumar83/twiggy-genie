@@ -7,9 +7,10 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist/web",
   "functions": {
-    "api/index.ts": {
+    "api/index.py": {
       "maxDuration": 60,
-      "includeFiles": "data/**"
+      "includeFiles": "data/**",
+      "excludeFiles": "{node_modules,web,dist,tests,evals,scripts,.data}/**"
     }
   },
   "rewrites": [

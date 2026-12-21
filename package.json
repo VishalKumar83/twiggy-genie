@@ -1,44 +1,25 @@
 {
-  "name": "twiggy-genie",
-  "version": "1.0.0",
+  "name": "twiggy-genie-web",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=22"
+  "description": "The Genie web app. The server is in Python, in twiggy/.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "tsc -p web && vite build web",
+    "dev:web": "vite web"
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.6.3",
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
     "@fontsource/dm-mono": "^5.3.1",
-    "@modelcontextprotocol/sdk": "^1.32.3",
-    "express": "^5.3.0",
-    "pg": "^8.23.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tsx": "^4.23.16",
-    "zod": "^4.6.7"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/express": "^5.0.6",
-    "@types/node": "^26.6.12",
-    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "5.9",
-    "vite": "^8.4.5",
-    "vitest": "^5.1.2"
-  },
-  "scripts": {
-    "dev": "npm run build:web && node --env-file-if-exists=.env --import tsx src/server.ts",
-    "dev:web": "vite web",
-    "build:web": "vite build web",
-    "build": "npm run typecheck && npm run build:web",
-    "start": "node --env-file-if-exists=.env --import tsx src/server.ts",
-    "typecheck": "tsc -p . && tsc -p web",
-    "test": "vitest run",
-    "smoke": "tsx scripts/smoke.ts",
-    "eval": "node --env-file-if-exists=.env --import tsx evals/run.ts"
-  },
-  "description": "Food ordering by conversation: a commerce API, an MCP server and the Genie web agent."
+    "vite": "^8.4.5"
+  }
 }

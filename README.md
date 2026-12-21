@@ -18,21 +18,33 @@ Password for all three: `twiggy-demo-2026`. They hold no real data. "Try as gues
 
 ## Run it locally
 
-You need Node 22 or later. No database or API key is required to start.
+The server is Python and the web app is React. You need Python 3.12 or later, and Node 22 or later to build the web app. No database or API key is required to start.
 
 ```sh
+python -m venv .venv
+.venv\Scripts\activate            # Windows
+source .venv/bin/activate         # macOS and Linux
+pip install -r requirements-dev.txt
+
 npm install
-npm run dev      # http://localhost:8787
+npm run build                     # builds the web app
+
+python -m twiggy                  # http://localhost:8787
 ```
 
-The dataset loads on first start into an embedded Postgres in `.data/`. To use your own Postgres or a language model, copy `.env.example` to `.env` and fill in `DATABASE_URL` or `LLM_API_KEY`.
+On Windows, clone into a short path such as `C:\code\twiggy-genie`. Some Python packages do not load from very long paths.
+
+The first start creates a private Postgres in `.data/` and loads the dataset, which takes about 15 seconds. To use your own Postgres or a language model, copy `.env.example` to `.env` and fill in `DATABASE_URL` or `LLM_API_KEY`.
 
 | Command | Does |
 | --- | --- |
-| `npm test` | Runs the test suites |
-| `npm run eval` | Runs the 40 sample intents |
-| `npm run smoke -- URL` | Checks a running deployment from outside |
+| `pytest` | Runs the tests |
+| `python -m evals.run` | Runs the 40 sample intents |
+| `python scripts/smoke.py URL` | Checks a running deployment from outside |
+| `ruff check .` | Checks the Python code style |
 | `npm run build` | Type-checks and builds the web app |
+
+With the server running, `/api/docs` lists every REST endpoint and lets you try them.
 
 ## Connect over MCP
 
@@ -75,7 +87,7 @@ npx @modelcontextprotocol/inspector --cli https://twiggy-genie-gold.vercel.app/m
 }
 ```
 
-The server has been checked with MCP Inspector and the official TypeScript client. The Cursor and Claude Desktop settings above have not been tried yet.
+The server has been checked with MCP Inspector and the official Python client. The Cursor and Claude Desktop settings above have not been tried yet.
 
 ### Tools
 
@@ -110,18 +122,18 @@ Refusals are tool errors with a stable code, such as `ALLERGEN_BLOCKED`, `DIET_B
 
 ## Evals
 
-`npm run eval` sends each sample intent to Genie, plays the user's side ("yes", "the first one"), and checks the cart and orders in the database rather than the wording. The safety check is written separately from the guardrail code. Full transcripts are in `evals/results/`.
+`python -m evals.run` sends each sample intent to Genie, plays the user's side ("yes", "the first one"), and checks the cart and orders in the database rather than the wording. The safety check is written separately from the guardrail code. Full transcripts are in `evals/results/`.
 
 | Engine | Task success | Constraint violations | Tool calls per task | Latency per message (p50 / p95) | Cost |
 | --- | --- | --- | --- | --- | --- |
-| Keyword planner (no model) | 40/40 | 0 | 4.7 | 43 ms / 96 ms | $0 |
+| Keyword planner (no model) | 40/40 | 0 | 4.7 | 120 ms / 283 ms | $0 |
 | Language model | Not run yet | | | | |
 
 How to read this:
 
 - The keyword planner was improved using these same 40 intents, so 40/40 shows that nothing is broken. It does not predict success on new phrasing.
 - The 40 intents are about a dozen different requests repeated across cities.
-- Latency was measured on a laptop with an in-memory database and no network.
+- Latency was measured on a laptop with a local database, four conversations at a time.
 - Some intents cannot be met as written. Nothing in Hyderabad costs under ₹184, so "a dessert under 150" passes only if Genie adds nothing and says so. Pune sells no paneer biryani, so the simulated user accepts the closest dish offered.
 
 **A failure and the fix.** Intent 6 asks for "Spice House 7", which is not in the dataset. Genie read the 7 as a quantity and asked "Which dish would you like 7 of?" It now says it cannot find that restaurant and offers alternatives. A manual test found a second one: after "under 300", swapping a dish chose one at ₹341. Limits now last until the order is placed. Both have regression tests.
@@ -142,4 +154,13 @@ Genie itself calls a language model at run time when a key is set.
 
 ## Code map
 
-`src/guardrails.ts` safety rules · `src/cart.ts`, `src/orders.ts` cart, confirmation and lifecycle · `src/mcp.ts` tools · `src/agent/` Genie · `src/app.ts` HTTP routes · `web/` web app · `evals/` and `tests/`
+| File | Holds |
+| --- | --- |
+| `twiggy/guardrails.py` | The safety rules |
+| `twiggy/catalog.py`, `cart.py`, `orders.py` | Search, cart, confirmation and order status |
+| `twiggy/mcp_server.py` | The eight MCP tools |
+| `twiggy/agent/` | Genie: conversation, model calls, keyword planner |
+| `twiggy/app.py` | HTTP routes |
+| `twiggy/auth.py`, `db.py`, `config.py` | Logins, database, settings |
+| `web/` | The web app |
+| `evals/`, `tests/`, `scripts/` | Evals, tests and the deployment check |

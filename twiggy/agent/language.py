@@ -1,0 +1,73 @@
+"""Reading yes, no, allergies and diet from a message, in English and Hinglish. No AI involved."""
+
+import re
+from dataclasses import replace
+
+from ..profile import User, normalise_allergens
+
+# Replies that mean yes and nothing else. "Yes but make it two" must not match.
+YES = re.compile(
+    r"yes|y|yep|yeah|yup|sure|ok|okay|confirm|confirmed|go ahead|do it|place it|place (the|my) order|order it"
+    r"|haan?|haan? ji|ji|ji haan?|theek hai|thik hai|kar do|order kar do|mangwa do"
+)
+NO = re.compile(r"no|n|nope|nah|don'?t|stop|cancel|cancel it|not now|leave it|nahi|nahin|mat karo|rehne do")
+FILLER = re.compile(r"\b(please|pls|thanks|thank you|genie|bhai|yaar)\b")
+
+
+def _tidy(message: str) -> str:
+    text = FILLER.sub(" ", message.lower())
+    return " ".join(re.sub(r"[^a-z' ]+", " ", text).split())
+
+
+def is_yes(message: str) -> bool:
+    if re.search(r"\d", message):
+        return False
+    text = _tidy(message)
+    if YES.fullmatch(text):
+        return True
+    # "haan kar do", "yes place the order": every part must itself be a yes.
+    first, _, rest = text.partition(" ")
+    return bool(re.fullmatch(r"yes|haan?|ok|okay|sure", first) and YES.fullmatch(rest))
+
+
+def is_no(message: str) -> bool:
+    return bool(NO.fullmatch(_tidy(message)))
+
+
+_AVOIDABLE = (
+    "peanuts?|groundnuts?|moongphali|mungfali|tree nuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?|dairy|milk"
+    "|lactose|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|fish"
+)
+_LIST = rf"(?P<list>(?:{_AVOIDABLE})(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|aur|ya)\s+)(?:{_AVOIDABLE}))*)"  # "a, b and c"
+_AVOID = [
+    re.compile(rf"\b(?:no|without|avoid|allergic to|allergy to|bina|minus)\s+(?:any\s+)?{_LIST}\b"),
+    re.compile(rf"\b{_LIST}[\s-]*(?:free|allergy|se allergy|nahi|mat)\b"),
+]
+
+
+def stated_allergens(message: str) -> list[str]:
+    """Allergens the user rules out in their own words. Kept for the rest of the conversation."""
+    text = message.lower()
+    found = []
+    for pattern in _AVOID:
+        for match in pattern.finditer(text):
+            found += re.findall(_AVOIDABLE, match["list"])
+    return normalise_allergens(found)
+
+
+def stated_diet(message: str) -> str | None:
+    text = message.lower()
+    if re.search(r"\bjain\b", text):
+        return "jain"
+    if re.search(r"\b(pure veg|shakahari)\b", text) or re.search(r"(?<!non[\s-])\bvegetarian\b", text):
+        return "veg"
+    return None
+
+
+_STRICTNESS = {"nonveg": 0, "eggetarian": 1, "veg": 2, "jain": 3}
+
+
+def effective_user(user: User, stated: dict) -> User:
+    """The profile plus what was said in chat. Chat can make the rules stricter, never looser."""
+    diet = max(user.diet, stated["diet"] or user.diet, key=_STRICTNESS.get)
+    return replace(user, diet=diet, allergens=sorted({*user.allergens, *stated["allergens"]}))

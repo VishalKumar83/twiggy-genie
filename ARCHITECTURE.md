@@ -1,6 +1,6 @@
 # Architecture
 
-One Node service holds the commerce API, the MCP server and the Genie agent. They share the same domain functions, so a rule written once applies to every route into an order.
+One Python service holds the commerce API, the MCP server and the Genie agent. They share the same domain functions, so a rule written once applies to every route into an order.
 
 ```mermaid
 flowchart LR
@@ -9,7 +9,7 @@ flowchart LR
     F[Friend with a group link]
     X[Claude, Cursor, MCP Inspector]
   end
-  subgraph Service["Node service (Express)"]
+  subgraph Service["Python service (FastAPI)"]
     R["REST API /api"]
     G[Genie agent]
     M["MCP server, 8 tools"]
@@ -74,7 +74,7 @@ This protects the order from being placed without a preview, twice, or for a dif
 The first `place_order` returns `SECOND_CONFIRMATION_REQUIRED` with a new id instead of an order. The contract stays the same, with one parameter, and one yes can never spend that much.
 
 ### Guardrails
-`violations()` in `src/guardrails.ts` is the only safety check. Search, menu, add, preview and place all use it. Preview and place read live rows, so a profile change or a closed restaurant after adding is caught. Allergens mentioned in chat are found by code and make that conversation stricter, never looser.
+`violations()` in `twiggy/guardrails.py` is the only safety check. Search, menu, add, preview and place all use it. Preview and place read live rows, so a profile change or a closed restaurant after adding is caught. Allergens mentioned in chat are found by code and make that conversation stricter, never looser.
 
 ### Prompt injection
 Eight descriptions in the dataset contain instructions for assistants. Descriptions add nothing beyond cuisine and city, so no API or tool returns them: text that never reaches a model cannot steer it. As further layers, the address comes only from the profile and orders still need the confirmation.
@@ -87,6 +87,9 @@ Status is calculated from the time since the order was placed, and saved when re
 
 ### Keyword planner
 Without a model key, or when the provider fails, a small rule-based planner uses the same tools. The live site keeps taking orders, and tests run without a network or cost. It understands common English and Hinglish requests, not free conversation.
+
+### Stack
+FastAPI checks request shapes from type hints and serves streams natively. The official MCP SDK turns typed Python functions into tools with schemas. Postgres gives the transactions and unique keys that stop double orders. SQL is written by hand, so each query can be read as it runs. The web app is React.
 
 ## Assumptions
 
