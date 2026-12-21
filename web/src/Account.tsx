@@ -1,0 +1,120 @@
+import { useState, type FormEvent } from 'react';
+import { api, guest, type User } from './api.js';
+
+const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
+const DIETS = [['veg', 'Vegetarian'], ['jain', 'Jain'], ['eggetarian', 'Eggetarian'], ['nonveg', 'Non-vegetarian']] as const;
+const ALLERGENS = ['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish'];
+
+function readProfile(form: FormData) {
+  const text = (k: string) => String(form.get(k) ?? '').trim();
+  return {
+    ...(text('name') && { name: text('name') }), ...(text('address') && { address: text('address') }),
+    city: text('city'), diet: text('diet'), budget: text('budget') ? Number(text('budget')) : null,
+    allergens: ALLERGENS.filter((a) => form.has(`allergen_${a}`)),
+  };
+}
+
+function ProfileFields({ user }: { user?: User }) {
+  return (
+    <>
+      <label className="field">Name<input name="name" defaultValue={user?.name} maxLength={80} autoComplete="name" /></label>
+      <div className="pair">
+        <label className="field">City<select name="city" defaultValue={user?.city}>{CITIES.map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label className="field">Budget per order (₹)<input name="budget" type="number" min={1} max={100000} defaultValue={user?.budget ?? ''} placeholder="No limit" /></label>
+      </div>
+      <label className="field">Delivery address<input name="address" defaultValue={user?.address} minLength={3} maxLength={300} autoComplete="street-address" /></label>
+      <fieldset><legend>Diet</legend>
+        <div className="choices">{DIETS.map(([value, label]) => (
+          <label key={value}><input type="radio" name="diet" value={value} defaultChecked={(user?.diet ?? 'veg') === value} />{label}</label>))}</div>
+      </fieldset>
+      <fieldset><legend>Allergies. Genie never adds a dish that lists these.</legend>
+        <div className="choices">{ALLERGENS.map((a) => (
+          <label key={a}><input type="checkbox" name={`allergen_${a}`} defaultChecked={user?.allergens.includes(a)} />{a.replace('_', ' ')}</label>))}</div>
+      </fieldset>
+    </>
+  );
+}
+
+export function Welcome({ onUser }: { onUser: (u: User) => void }) {
+  const [mode, setMode] = useState<'guest' | 'signup' | 'login'>('guest');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const login = { email: form.get('email'), password: form.get('password') };
+      if (mode === 'guest') {
+        guest.set((await api('POST', '/eval/token', readProfile(form))).token);
+        onUser((await api('GET', '/me')).user);
+      } else {
+        guest.set(null);
+        onUser((await api('POST', `/auth/${mode}`, mode === 'signup' ? { ...login, profile: readProfile(form) } : login)).user);
+      }
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <main className="welcome">
+      <section>
+        <p className="brand">Twiggy <b>Genie</b></p>
+        <h1>Say what you feel like eating.</h1>
+        <p className="example">“Something spicy under ₹300 in 30 minutes, no peanuts.”</p>
+        <p>Genie finds it, checks it against your diet and allergies, and shows you the order. Nothing is placed until you say yes.</p>
+      </section>
+      <form onSubmit={submit} className="card" key={mode}>
+        <div className="tabs" role="group" aria-label="How to continue">
+          {([['guest', 'Try as guest'], ['signup', 'Sign up'], ['login', 'Log in']] as const).map(([m, label]) => (
+            <button type="button" key={m} aria-pressed={mode === m} onClick={() => { setMode(m); setError(''); }}>{label}</button>))}
+        </div>
+        {mode !== 'guest' && (
+          <>
+            <label className="field">Email<input name="email" type="email" required autoComplete="email" /></label>
+            <label className="field">Password<input name="password" type="password" required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
+          </>
+        )}
+        {mode !== 'login' && <ProfileFields />}
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>{busy ? 'One moment…' : mode === 'guest' ? 'Start ordering' : mode === 'signup' ? 'Create account' : 'Log in'}</button>
+        {mode === 'guest' && <p className="fine">Guest sessions last a day and end when you close this tab.</p>}
+      </form>
+    </main>
+  );
+}
+
+export function ProfileDialog({ user, onSave, onClose, onLogout }: {
+  user: User; onSave: (u: User) => void; onClose: () => void; onLogout: () => void;
+}) {
+  const [error, setError] = useState('');
+  const [token, setToken] = useState('');
+  const save = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    try {
+      onSave((await api('PATCH', '/me', readProfile(new FormData(e.currentTarget)))).user);
+      onClose();
+    } catch (err) { setError((err as Error).message); }
+  };
+  return (
+    <dialog ref={(d) => { if (d && !d.open) d.showModal(); }} onClose={onClose} aria-labelledby="profile-title">
+      <form onSubmit={save}>
+        <h2 id="profile-title">Your profile</h2>
+        <ProfileFields user={user} />
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="row"><button className="primary">Save profile</button><button type="button" onClick={onClose}>Close</button>
+          <button type="button" className="quiet" onClick={onLogout}>Log out</button></div>
+      </form>
+      {user.email && (
+        <section className="connect">
+          <h3>Use Twiggy from another assistant</h3>
+          <p>Connect Claude, Cursor or any MCP client to <code>{location.origin}/mcp</code> with a personal token. Making a new token turns off the old one.</p>
+          {token ? <><code className="token">{token}</code><p className="fine">Copy it now. It is shown once and works for 30 days.</p></>
+            : <button type="button" onClick={() => api('POST', '/me/mcp-token').then((r) => setToken(r.token), (e) => setError(e.message))}>Create token</button>}
+        </section>
+      )}
+    </dialog>
+  );
+}

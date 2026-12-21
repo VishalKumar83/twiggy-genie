@@ -1,0 +1,144 @@
+# Twiggy Genie
+
+Order food by saying what you feel like: "something spicy under ₹300 in 30 minutes, no peanuts." Use Twiggy's own web agent, Genie, or any assistant that speaks MCP. The server checks every dish against the user's diet and allergies, and no order is placed without a confirmation.
+
+**Live app:** _added after deployment_
+
+[ARCHITECTURE.md](ARCHITECTURE.md) has the diagram, data model and trade-offs.
+
+## Test logins
+
+Password for all three: `twiggy-demo-2026`. They hold no real data. "Try as guest" also works, with no account.
+
+| Email | Profile |
+| --- | --- |
+| `veg@demo.twiggy.test` | Vegetarian, peanut allergy, Bengaluru, ₹500 budget |
+| `jain@demo.twiggy.test` | Jain, Mumbai, ₹600 budget |
+| `nonveg@demo.twiggy.test` | Non-vegetarian, shellfish allergy, Chennai |
+
+## Run it locally
+
+You need Node 22 or later. No database or API key is required to start.
+
+```sh
+npm install
+npm run dev      # http://localhost:8787
+```
+
+The dataset loads on first start into an embedded Postgres in `.data/`. To use your own Postgres or a language model, copy `.env.example` to `.env` and fill in `DATABASE_URL` or `LLM_API_KEY`.
+
+| Command | Does |
+| --- | --- |
+| `npm test` | Runs the test suites |
+| `npm run eval` | Runs the 40 sample intents |
+| `npm run build` | Type-checks and builds the web app |
+
+## Connect over MCP
+
+The endpoint is `/mcp` (Streamable HTTP) with a bearer token per user.
+
+**Get a test token:**
+
+```sh
+curl -X POST http://localhost:8787/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+This creates a new user and returns `{"token": "..."}`, valid for one day. For your own account, open your profile in the web app and choose **Create token**.
+
+**MCP Inspector:**
+
+```sh
+npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport http \
+  --header "Authorization: Bearer TOKEN" --method tools/list
+```
+
+**Cursor**, in `mcp.json`:
+
+```json
+{ "mcpServers": { "twiggy": { "url": "http://localhost:8787/mcp", "headers": { "Authorization": "Bearer TOKEN" } } } }
+```
+
+**Claude Desktop**, in `claude_desktop_config.json`, through a bridge that adds the header:
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": ["mcp-remote", "http://localhost:8787/mcp", "--header", "Authorization:${TWIGGY_AUTH}"],
+      "env": { "TWIGGY_AUTH": "Bearer TOKEN" }
+    }
+  }
+}
+```
+
+The server has been checked with MCP Inspector and the official TypeScript client. The Cursor and Claude Desktop settings above have not been tried yet.
+
+### Tools
+
+| Tool | Notes |
+| --- | --- |
+| `search_restaurants` | Filters: dish, cuisine, veg, price, rating, ETA, spice, extra allergens |
+| `get_menu` | Safe dishes only, unless `include_unsafe` is set |
+| `add_to_cart` | `mode: "set"` changes a quantity, and 0 removes the dish |
+| `view_cart` | |
+| `preview_order` | Returns `confirmation_id`, valid for 10 minutes |
+| `place_order` | Needs `confirmation_id`. Above ₹2,000 the first call returns a second id to confirm again |
+| `track_order` | Without an id, lists recent orders |
+| `cancel_order` | Only while PLACED or ACCEPTED |
+
+Refusals are tool errors with a stable code, such as `ALLERGEN_BLOCKED`, `DIET_BLOCKED`, `RESTAURANT_CLOSED`, `CART_CHANGED` or `CONFIRMATION_EXPIRED`.
+
+## Feature status
+
+| | Requirement | Status |
+| --- | --- | --- |
+| M1 | Auth and profile | Done |
+| M2 | Commerce API, ETA, lifecycle, closed restaurants | Done |
+| M3 | MCP server | Done. Checked with MCP Inspector |
+| M4 | Genie agent | Done. The model path is tested against a scripted model; see Evals |
+| M5 | Guardrails in code | Done |
+| M6 | Evals | Script done, results below |
+| G1 | Streaming and tool trace | Done |
+| G2 | "My usual" from past orders | Done |
+| G3 | Live tracking in chat (SSE) | Done |
+| Bonus | Hinglish, group orders by link, time-of-day suggestions | Done |
+| Bonus | Voice in and out | Built on the browser's speech support. Not tested with a real microphone |
+
+## Evals
+
+`npm run eval` sends each sample intent to Genie, plays the user's side ("yes", "the first one"), and checks the cart and orders in the database rather than the wording. The safety check is written separately from the guardrail code. Full transcripts are in `evals/results/`.
+
+| Engine | Task success | Constraint violations | Tool calls per task | Latency per message (p50 / p95) | Cost |
+| --- | --- | --- | --- | --- | --- |
+| Keyword planner (no model) | 40/40 | 0 | 4.7 | 43 ms / 96 ms | $0 |
+| Language model | Not run yet | | | | |
+
+How to read this:
+
+- The keyword planner was improved using these same 40 intents, so 40/40 shows that nothing is broken. It does not predict success on new phrasing.
+- The 40 intents are about a dozen different requests repeated across cities.
+- Latency was measured on a laptop with an in-memory database and no network.
+- Some intents cannot be met as written. Nothing in Hyderabad costs under ₹184, so "a dessert under 150" passes only if Genie adds nothing and says so. Pune sells no paneer biryani, so the simulated user accepts the closest dish offered.
+
+**A failure and the fix.** Intent 6 asks for "Spice House 7", which is not in the dataset. Genie read the 7 as a quantity and asked "Which dish would you like 7 of?" It now says it cannot find that restaurant and offers alternatives. A manual test found a second one: after "under 300", swapping a dish chose one at ₹341. Limits now last until the order is placed. Both have regression tests.
+
+## Deploy
+
+The repo is ready for Vercel with any Postgres.
+
+1. Import the repo in Vercel. `vercel.json` has the settings.
+2. Set `DATABASE_URL`. On Supabase, use the transaction pooler string. Tables and data are created on the first request.
+3. Optionally set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL`.
+
+A daily cron calls `/api/health`, which reads the database, so a free-tier database does not go idle.
+
+## AI at run time
+
+Genie itself calls a language model at run time when a key is set.
+
+## Code map
+
+`src/guardrails.ts` safety rules · `src/cart.ts`, `src/orders.ts` cart, confirmation and lifecycle · `src/mcp.ts` tools · `src/agent/` Genie · `src/app.ts` HTTP routes · `web/` web app · `evals/` and `tests/`
