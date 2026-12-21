@@ -1,13 +1,35 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "regions": [
+    "bom1"
+  ],
   "buildCommand": "npm run build",
   "outputDirectory": "dist/web",
-  "functions": { "api/index.ts": { "maxDuration": 60, "includeFiles": "data/**" } },
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 60,
+      "includeFiles": "data/**"
+    }
+  },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/mcp", "destination": "/api/index" },
-    { "source": "/g/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/g/(.*)",
+      "destination": "/index.html"
+    }
   ],
-  "crons": [{ "path": "/api/health", "schedule": "30 3 * * *" }]
+  "crons": [
+    {
+      "path": "/api/health",
+      "schedule": "30 3 * * *"
+    }
+  ]
 }

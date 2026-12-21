@@ -42,4 +42,8 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS group_links (
     code text PRIMARY KEY, host_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     restaurant_id text NOT NULL REFERENCES restaurants(id), expires_at timestamptz NOT NULL)`,
+  // Hosts such as Supabase publish the public schema through their own API. With row security on and no
+  // policies, only this service, which owns the tables, can read them.
+  ...['restaurants', 'dishes', 'users', 'tokens', 'cart_items', 'confirmations', 'orders', 'chats', 'group_links'].map(
+    (table) => `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`),
 ];
