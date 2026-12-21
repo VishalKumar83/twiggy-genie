@@ -154,7 +154,7 @@ Genie itself calls a language model at run time when a key is set.
 
 ## AI usage log
 
-I used Claude (Claude Code) as a coding assistant.
+I used Claude as a coding assistant.
 
 ## Code map
 
