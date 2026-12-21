@@ -152,6 +152,8 @@ A daily cron calls `/api/health`, which reads the database, so a free-tier datab
 
 Genie itself calls a language model at run time when a key is set.
 
+## AI usage log
+
 ## Code map
 
 | File | Holds |
