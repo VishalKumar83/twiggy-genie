@@ -8,27 +8,49 @@ export type Message =
 export interface ToolSpec { type: 'function'; function: { name: string; description?: string; parameters: unknown } }
 export interface Usage { input: number; output: number }
 
-const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+/** The last model that answered, so one slow model does not delay every message. */
+let working = '';
 
-async function request(body: object): Promise<Response> {
-  for (let attempt = 0; ; attempt++) {
+async function start(model: string, body: object): Promise<Response> {
+  const abort = new AbortController();
+  const starting = setTimeout(() => abort.abort(new Error('no answer in time')), config.llm.startTimeoutMs);
+  try {
     const res = await fetch(`${config.llm.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.llm.apiKey}` },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({ ...body, model }),
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(config.llm.startTimeoutMs + 20_000)]),
     });
-    if (res.ok) return res;
-    const detail = (await res.text()).slice(0, 300);
-    if (attempt >= 2 || !RETRYABLE.has(res.status)) throw new Error(`Model request failed with ${res.status}: ${detail}`);
-    await new Promise((r) => setTimeout(r, 1000 * 3 ** attempt));
+    if (!res.ok) throw new Error(`${res.status} ${(await res.text()).replace(/\s+/g, ' ').slice(0, 300)}`);
+    return res;
+  } finally {
+    clearTimeout(starting);
   }
+}
+
+/** Asks each model in turn until one starts to answer. */
+async function request(body: object): Promise<Response> {
+  const failures: string[] = [];
+  const models = [...config.llm.models].sort((x, y) => Number(y === working) - Number(x === working));
+  for (const model of models) {
+    try {
+      const res = await start(model, body);
+      if (failures.length) console.warn(`Using ${model} after: ${failures.join(' | ')}`);
+      working = model;
+      return res;
+    } catch (e) {
+      failures.push(`${model}: ${(e as Error).message}`);
+    }
+  }
+  working = '';
+  throw new Error(failures.join(' | '));
 }
 
 /** One streamed completion from any OpenAI-compatible provider. */
 export async function complete(messages: Message[], tools: ToolSpec[], onText: (delta: string) => void) {
   const res = await request({
-    model: config.llm.model, messages, tools, temperature: 0.2, stream: true, stream_options: { include_usage: true },
+    messages, tools, stream: true, stream_options: { include_usage: true },
+    ...(config.llm.reasoningEffort && { reasoning_effort: config.llm.reasoningEffort }),
   });
   let text = '';
   let buffer = '';

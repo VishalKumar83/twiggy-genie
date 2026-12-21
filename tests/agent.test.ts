@@ -176,9 +176,9 @@ describe('Genie with a model', () => {
     expect(r.stats.toolCalls).toEqual([{ name: 'add_to_cart', ok: false }]);
     expect((await viewCart(db, user)).items).toEqual([]);
   });
-  it('falls back to the keyword planner when the model is down', async () => {
+  it('falls back to the keyword planner when every model is down', async () => {
     const user = await newUser(db);
-    script = [{ status: 401 }];
+    script = config.llm.models.map(() => ({ status: 401 }));
     const r = await talk(user, 'masala dosa', 'llm');
     expect(r.stats).toMatchObject({ engine: 'rules', fellBack: true });
     expect(r.text).toMatch(/Shall I place it/);

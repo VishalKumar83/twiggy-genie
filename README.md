@@ -132,7 +132,7 @@ The repo is ready for Vercel with any Postgres.
 
 1. Import the repo in Vercel. `vercel.json` has the settings.
 2. Connect a Postgres database, which sets `DATABASE_URL`. The live site uses Neon from the Vercel Marketplace, in Singapore next to the server. Tables and data are created on the first request.
-3. Optionally set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL`.
+3. Optionally set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL`. `LLM_MODEL` can list several models; the next is used when one is busy or slow.
 
 A daily cron calls `/api/health`, which reads the database, so a free-tier database does not go idle.
 

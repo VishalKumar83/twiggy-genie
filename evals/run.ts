@@ -124,7 +124,7 @@ const tokens = results.reduce((s, r) => ({ input: s.input + r.usage.input, outpu
 const cost = (tokens.input * config.llm.inputPrice + tokens.output * config.llm.outputPrice) / 1e6;
 const priced = config.llm.inputPrice > 0;
 const summary = {
-  engine, model: engine === 'llm' ? config.llm.model : null, ran_at: new Date().toISOString(), intents: n,
+  engine, model: engine === 'llm' ? config.llm.models.join(', ') : null, ran_at: new Date().toISOString(), intents: n,
   task_success: `${results.filter((r) => r.pass).length}/${n}`,
   constraint_violations: results.reduce((s, r) => s + r.violations.length, 0),
   avg_tool_calls: Number((results.reduce((s, r) => s + r.toolCalls, 0) / n).toFixed(1)),
