@@ -7,7 +7,8 @@ from ..profile import User, normalise_allergens
 
 # Replies that mean yes and nothing else. "Yes but make it two" must not match.
 YES = re.compile(
-    r"yes|y|yep|yeah|yup|sure|ok|okay|confirm|confirmed|go ahead|do it|place it|place (the|my) order|order it"
+    r"yes|y|yep|yeah|yup|sure|ok|okay|confirm|confirmed|go ahead|do it|place it|place (the |my )?order|order it"
+    r"|checkout|check out|confirm (the |my )?order"
     r"|haan?|haan? ji|ji|ji haan?|theek hai|thik hai|kar do|order kar do|mangwa do"
 )
 NO = re.compile(r"no|n|nope|nah|don'?t|stop|cancel|cancel it|not now|leave it|nahi|nahin|mat karo|rehne do")

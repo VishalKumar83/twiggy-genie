@@ -28,7 +28,19 @@ async def order_count(db, user):
 
 
 @pytest.mark.parametrize(
-    "text", ["yes", "Yes!", "haan", "yes please", "haan kar do", "ok", "theek hai", "yes place the order"]
+    "text",
+    [
+        "yes",
+        "Yes!",
+        "haan",
+        "yes please",
+        "haan kar do",
+        "ok",
+        "theek hai",
+        "yes place the order",
+        "checkout",
+        "place order",
+    ],
 )
 def test_a_plain_yes_is_accepted(text):
     assert is_yes(text)
@@ -232,6 +244,33 @@ async def test_the_model_runs_tools_and_stops_at_the_preview(db, model):
     text, stats = await talk(db, user, "mysore masala dosa", "llm")
     assert "Shall I place it" in text
     assert (stats.engine, stats.input_tokens, stats.output_tokens) == ("llm", 20, 10)
+    await talk(db, user, "yes", "llm")
+    assert await order_count(db, user) == 1
+
+
+async def test_checkout_confirms_the_preview(db, model):
+    """Found by hand on the live site: "checkout" was not taken as a yes, and the next "yes" had nothing to confirm."""
+    user = await new_user(db)
+    model.script = [tool_turn(("add_to_cart", {"dish_id": "D0001"})), tool_turn(("preview_order", {}))]
+    await talk(db, user, "mysore masala dosa", "llm")
+    text, _ = await talk(db, user, "checkout", "llm")
+    assert "Order placed" in text
+    assert await order_count(db, user) == 1
+
+
+async def test_a_yes_after_a_question_shows_the_preview_again(db, model):
+    """Found with Gemini: after "is it spicy?" the preview was gone, and the next "yes" got a confusing answer."""
+    user = await new_user(db)
+    model.script = [
+        tool_turn(("add_to_cart", {"dish_id": "D0001"})),
+        tool_turn(("preview_order", {})),
+        {"content": "It is medium spicy. Ready to place this order?"},
+    ]
+    await talk(db, user, "mysore masala dosa", "llm")
+    await talk(db, user, "is it spicy?", "llm")
+    text, _ = await talk(db, user, "yes", "llm")
+    assert "Shall I place it" in text and len(model.requests) == 3  # code answered, not the model
+    assert await order_count(db, user) == 0
     await talk(db, user, "yes", "llm")
     assert await order_count(db, user) == 1
 

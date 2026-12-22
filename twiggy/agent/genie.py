@@ -29,6 +29,7 @@ class ChatState:
     stated: dict = field(default_factory=lambda: {"allergens": [], "diet": None})  # said in this chat
     limits: dict = field(default_factory=dict)  # price and eta of the current request, so later edits respect them
     options: list[dict] = field(default_factory=list)  # dishes last offered as a numbered list
+    preview_dropped: bool = False  # a question like "is it spicy?" cancelled the preview that was waiting
 
 
 @dataclass
@@ -84,6 +85,7 @@ How to work:
 - "for two" means quantity 2. A limit such as "under 300" is for the whole order.
 - To change a quantity use add_to_cart with mode "set". To swap a dish, add the new one from the same restaurant and set the old one to 0.
 - After any cart change the customer wants to order, call preview_order. The app then shows the preview and asks for a yes. You cannot place orders yourself, and must never say an order was placed.
+- If the customer wants to order, check out or confirm but no preview is waiting, call preview_order again. There is no order button in the app: the customer confirms only by replying "yes" to a preview.
 - If what they asked for breaks their diet or allergens, say so plainly and offer two or three safe alternatives. Do not add one without asking.
 - If nothing fits, say so. Do not loosen a price, time or spice limit without asking.
 - For "my usual", call track_order without an id and reorder from what it returns.
@@ -269,8 +271,14 @@ class Turn:
         before = len(state.messages)
         # Any message uses up the pending preview, so a later "yes" can never confirm a stale one.
         pending, state.pending = state.pending, None
+        dropped, state.preview_dropped = state.preview_dropped, False
 
-        if pending and is_yes(message):
+        if dropped and is_yes(message):
+            # The yes is probably meant for the preview the user saw earlier. Show it again rather than order:
+            # the cart may have changed, and the yes may have answered something else.
+            self.say("Here is your order again, so you can check it before I place it.\n\n")
+            await self.preview()
+        elif pending and is_yes(message):
             await self.confirm(pending)
         elif pending and is_no(message):
             self.say("Okay, I haven't ordered anything. Your cart is still there if you want to change it.")
@@ -287,6 +295,8 @@ class Turn:
                     self.stats.engine, self.stats.fell_back = "rules", True
                     del state.messages[before:]
                     await rules.run(self, message)
+        if pending and not state.pending and not (is_yes(message) or is_no(message)):
+            state.preview_dropped = True
 
 
 async def chat(db: Db, user: User, message: str, emit: Callable, engine: str | None = None) -> ChatStats:
