@@ -52,6 +52,31 @@ def test_allergies_and_diet_said_in_chat():
     assert diets == ["veg", None, None, None]
 
 
+@pytest.mark.parametrize(
+    "text, allergens",
+    [
+        ("I can't eat peanuts", ["peanut"]),
+        ("I can’t have dairy", ["dairy"]),  # curly apostrophe, as phone keyboards type it
+        ("I don't eat eggs", ["egg"]),
+        ("cannot have prawns or lobster", ["shellfish"]),
+        ("I am lactose intolerant", ["dairy"]),
+        ("intolerant to gluten", ["gluten"]),
+        ("peanut allergic hoon", ["peanut"]),
+        ("doodh nahi", ["dairy"]),
+        ("I can eat anything, peanuts are fine", []),
+    ],
+)
+def test_everyday_ways_of_saying_an_allergy(text, allergens):
+    assert stated_allergens(text) == allergens
+
+
+async def test_cant_eat_is_enforced_when_ordering(db):
+    user = await new_user(db, diet="veg")
+    await talk(db, user, "something spicy under 300, I can't eat peanuts")
+    cart = await view_cart(db, user)
+    assert cart["items"] and "peanut" not in cart["items"][0]["allergens"]
+
+
 async def test_chat_makes_the_rules_stricter_never_looser(db):
     jain = await new_user(db, diet="jain", allergens=["soy"])
     user = effective_user(jain, {"allergens": ["egg"], "diet": "veg"})

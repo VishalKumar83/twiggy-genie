@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from math import inf
 
 from ..catalog import Restaurant, catalog
+from .language import without_allergy_words
 
 NUMBERS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
@@ -62,7 +63,8 @@ def understand(message: str, vocabulary: set[str]) -> Request:
     if limit is None:
         limit = take(r"(\d{2,5})\s*(?:rs\.?|rupees|rupaye|₹)?\s*(?:se kam|ke andar|or less)")
     # Words about what to avoid must not be read as dishes to look for.
-    text = re.sub(r"\b(?:no|without|allergic to|bina)\s+\w+|\b\w+[\s-]free\b", " ", text)
+    text = without_allergy_words(text)
+    text = re.sub(r"\b(?:no|without|allergic to|bina)\s+\w+|\b\w+[\s-]free\b", " ", text)  # "no onion" too
 
     mild = bool(re.search(r"\b(less spicy|not (?:too )?spicy|mild|kam (?:teekha|tikha|mirch))\b", text))
     spicy = not mild and bool(re.search(r"\b(spicy|teekha|tikha|fiery)\b", text))

@@ -36,12 +36,18 @@ def is_no(message: str) -> bool:
 
 _AVOIDABLE = (
     "peanuts?|groundnuts?|moongphali|mungfali|tree nuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?|dairy|milk"
-    "|lactose|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|fish"
+    "|lactose|doodh|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|lobsters?|fish"
 )
 _LIST = rf"(?P<list>(?:{_AVOIDABLE})(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|aur|ya)\s+)(?:{_AVOIDABLE}))*)"  # "a, b and c"
+# "can't eat", "don't eat", "cannot have". Phone keyboards often type a curly apostrophe (’), so accept both.
+_CANNOT_EAT = r"(?:can[’']?t|cannot|can not|don[’']?t|do not)\s+(?:eat|have|take)"
 _AVOID = [
-    re.compile(rf"\b(?:no|without|avoid|allergic to|allergy to|bina|minus)\s+(?:any\s+)?{_LIST}\b"),
-    re.compile(rf"\b{_LIST}[\s-]*(?:free|allergy|se allergy|nahi|mat)\b"),
+    # Words before the list: "no peanuts", "I can't eat dairy", "intolerant to gluten"
+    re.compile(
+        rf"\b(?:no|without|avoid|allergic to|allergy to|intolerant to|{_CANNOT_EAT}|bina|minus)\s+(?:any\s+)?{_LIST}\b"
+    ),
+    # Words after the list: "nut-free", "peanut allergic", "lactose intolerant", "doodh nahi"
+    re.compile(rf"\b{_LIST}[\s-]*(?:free|allergy|allergic|intolerant|intolerance|se allergy|nahi|mat)\b"),
 ]
 
 
@@ -53,6 +59,13 @@ def stated_allergens(message: str) -> list[str]:
         for match in pattern.finditer(text):
             found += re.findall(_AVOIDABLE, match["list"])
     return normalise_allergens(found)
+
+
+def without_allergy_words(text: str) -> str:
+    """Removes "I can't eat peanuts" and the like, so "peanuts" is not searched for as a dish."""
+    for pattern in _AVOID:
+        text = pattern.sub(" ", text)
+    return text
 
 
 def stated_diet(message: str) -> str | None:
