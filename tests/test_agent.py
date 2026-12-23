@@ -76,10 +76,32 @@ def test_allergies_and_diet_said_in_chat():
         ("peanut allergic hoon", ["peanut"]),
         ("doodh nahi", ["dairy"]),
         ("I can eat anything, peanuts are fine", []),
+        # Lists joined with "&", "/" or "+". Before the fix only the first allergen was kept.
+        ("allergic to nuts & dairy", ["dairy", "peanut", "tree_nut"]),
+        ("no peanuts/milk", ["dairy", "peanut"]),
+        ("no egg + fish", ["egg", "fish"]),
     ],
 )
 def test_everyday_ways_of_saying_an_allergy(text, allergens):
     assert stated_allergens(text) == allergens
+
+
+@pytest.mark.parametrize(
+    "text, diet",
+    [
+        ("only veg please", "veg"),
+        ("veg only", "veg"),
+        ("I'm veg", "veg"),
+        ("I eat only veg food", "veg"),
+        ("pure-veg", "veg"),
+        ("non veg only", None),
+        ("non-veg only please", None),
+        ("I'm vegan", None),  # vegan is not one of the diets Twiggy knows, so nothing is assumed
+        ("veg biryani for 2", None),  # a dish name, not a diet
+    ],
+)
+def test_everyday_ways_of_saying_veg(text, diet):
+    assert stated_diet(text) == diet
 
 
 async def test_cant_eat_is_enforced_when_ordering(db):
@@ -87,6 +109,21 @@ async def test_cant_eat_is_enforced_when_ordering(db):
     await talk(db, user, "something spicy under 300, I can't eat peanuts")
     cart = await view_cart(db, user)
     assert cart["items"] and "peanut" not in cart["items"][0]["allergens"]
+
+
+async def test_every_allergen_in_a_list_with_and_sign_is_enforced(db):
+    user = await new_user(db)
+    await talk(db, user, "something spicy under 300, allergic to nuts & dairy")
+    cart = await view_cart(db, user)
+    assert cart["items"]
+    assert not {"peanut", "tree_nut", "dairy"} & set(cart["items"][0]["allergens"])
+
+
+async def test_veg_only_said_in_chat_is_enforced(db):
+    user = await new_user(db)  # the profile says non-veg
+    await talk(db, user, "something spicy under 300, veg only")
+    cart = await view_cart(db, user)
+    assert cart["items"] and cart["items"][0]["veg_type"] == "veg"
 
 
 async def test_chat_makes_the_rules_stricter_never_looser(db):

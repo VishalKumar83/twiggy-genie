@@ -39,7 +39,8 @@ _AVOIDABLE = (
     "peanuts?|groundnuts?|moongphali|mungfali|tree nuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?|dairy|milk"
     "|lactose|doodh|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|lobsters?|fish"
 )
-_LIST = rf"(?P<list>(?:{_AVOIDABLE})(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|aur|ya)\s+)(?:{_AVOIDABLE}))*)"  # "a, b and c"
+# "a, b and c". People also join the list with "&", "/" or "+", as in "nuts & dairy" or "nuts/dairy".
+_LIST = rf"(?P<list>(?:{_AVOIDABLE})(?:(?:\s*[,&/+]\s*(?:and\s+|or\s+)?|\s+(?:and|or|aur|ya)\s+)(?:{_AVOIDABLE}))*)"
 # "can't eat", "don't eat", "cannot have". Phone keyboards often type a curly apostrophe (’), so accept both.
 _CANNOT_EAT = r"(?:can[’']?t|cannot|can not|don[’']?t|do not)\s+(?:eat|have|take)"
 _AVOID = [
@@ -73,7 +74,10 @@ def stated_diet(message: str) -> str | None:
     text = message.lower()
     if re.search(r"\bjain\b", text):
         return "jain"
-    if re.search(r"\b(pure veg|shakahari)\b", text) or re.search(r"(?<!non[\s-])\bvegetarian\b", text):
+    if re.search(r"\b(pure[\s-]veg|shakahari|only veg)\b", text):
+        return "veg"
+    # "vegetarian", "veg only", "I'm veg", but not "non-vegetarian", "non veg only" or the dish "veg biryani"
+    if re.search(r"(?<!non[\s-])\b(vegetarian|veg only)\b", text) or re.search(r"\bi(?: am|[’']?m)\s+veg\b", text):
         return "veg"
     return None
 
