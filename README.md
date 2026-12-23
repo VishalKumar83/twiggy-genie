@@ -111,9 +111,9 @@ Refusals are tool errors with a stable code, such as `ALLERGEN_BLOCKED`, `DIET_B
 | M1 | Auth and profile | Done |
 | M2 | Commerce API, ETA, lifecycle, closed restaurants | Done |
 | M3 | MCP server | Done. Checked with MCP Inspector |
-| M4 | Genie agent | Done. The model path is tested against a scripted model; see Evals |
+| M4 | Genie agent | Done. Tested against a scripted model and evaluated with Gemini; see Evals |
 | M5 | Guardrails in code | Done |
-| M6 | Evals | Script done, results below |
+| M6 | Evals | Done, results below |
 | G1 | Streaming and tool trace | Done |
 | G2 | "My usual" from past orders | Done |
 | G3 | Live tracking in chat (SSE) | Done |
@@ -127,13 +127,15 @@ Refusals are tool errors with a stable code, such as `ALLERGEN_BLOCKED`, `DIET_B
 | Engine | Task success | Constraint violations | Tool calls per task | Latency per message (p50 / p95) | Cost |
 | --- | --- | --- | --- | --- | --- |
 | Keyword planner (no model) | 40/40 | 0 | 4.7 | 120 ms / 283 ms | $0 |
-| Language model | Not run yet | | | | |
+| Language model (Gemini, free tier) | 38/38 | 0 | 3.9 | 4.6 s / 18.1 s | $0 on the free tier; 340k input and 3.2k output tokens |
 
 How to read this:
 
+- Language model run: 23 December 2026. 2 of the 40 intents (#16 and #22) reached the free tier's daily limit and were answered by the keyword planner, so they are left out of the model row. They passed too. Results are in `evals/results/llm.json`.
+- Model latency includes the network to Google and the free tier's queueing, which causes the long p95.
 - The keyword planner was improved using these same 40 intents, so 40/40 shows that nothing is broken. It does not predict success on new phrasing.
 - The 40 intents are about a dozen different requests repeated across cities.
-- Latency was measured on a laptop with a local database, four conversations at a time.
+- Keyword planner latency was measured on a laptop with a local database, four conversations at a time.
 - Some intents cannot be met as written. Nothing in Hyderabad costs under ₹184, so "a dessert under 150" passes only if Genie adds nothing and says so. Pune sells no paneer biryani, so the simulated user accepts the closest dish offered.
 
 **A failure and the fix.** Intent 6 asks for "Spice House 7", which is not in the dataset. Genie read the 7 as a quantity and asked "Which dish would you like 7 of?" It now says it cannot find that restaurant and offers alternatives. A manual test found a second one: after "under 300", swapping a dish chose one at ₹341. Limits now last until the order is placed. Both have regression tests.
