@@ -19,6 +19,10 @@ from .language import effective_user, is_no, is_yes, stated_allergens, stated_di
 log = logging.getLogger("twiggy.genie")
 
 
+# Tools that change the cart or an order. The others only read.
+CHANGES_SOMETHING = {"add_to_cart", "preview_order", "place_order", "cancel_order"}
+
+
 @dataclass
 class ChatState:
     """What Genie remembers between messages. Saved in the database as JSON."""
@@ -289,11 +293,18 @@ class Turn:
                 await self.ask_model()
             except Exception as error:
                 log.error("Model unavailable: %s", error)
-                if self.stats.tool_calls or self.reply:
-                    self.say("\n\nI lost my connection for a moment. Please send that again.")
+                changed = any(ok and name in CHANGES_SOMETHING for name, ok in self.stats.tool_calls)
+                if changed:
+                    # The keyword planner could repeat a change the model already made, so ask instead.
+                    self.say(
+                        ("\n\n" if self.reply else "") + "I lost my connection for a moment. Please send that again."
+                    )
                 else:
+                    # Only searches so far, which are safe to repeat: let the keyword planner answer instead.
                     self.stats.engine, self.stats.fell_back = "rules", True
                     del state.messages[before:]
+                    if self.reply:
+                        self.say("\n\n")
                     await rules.run(self, message)
         if pending and not state.pending and not (is_yes(message) or is_no(message)):
             state.preview_dropped = True

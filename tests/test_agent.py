@@ -187,6 +187,16 @@ async def test_an_allergen_is_refused_and_a_safe_option_can_be_picked(db):
     assert "shellfish" not in (await view_cart(db, user))["items"][0]["allergens"]
 
 
+async def test_yes_to_a_list_of_options_asks_which_one(db):
+    """Found on the live site: "yes" to three numbered dishes got "What are you in the mood for?"."""
+    user = await new_user(db, city="Chennai", allergens=["shellfish"])
+    await talk(db, user, "I want prawn curry")
+    text, _ = await talk(db, user, "yes")
+    assert text.startswith("Which one would you like?")
+    await talk(db, user, "2")
+    assert len((await view_cart(db, user))["items"]) == 1
+
+
 async def test_genie_asks_twice_above_2000_rupees(db):
     user = await new_user(db, city="Chennai", diet="veg")
     await talk(db, user, "order 12 paneer biryanis")
@@ -350,6 +360,22 @@ async def test_genie_falls_back_to_keywords_when_every_model_is_down(db, model):
     text, stats = await talk(db, user, "masala dosa", "llm")
     assert (stats.engine, stats.fell_back) == ("rules", True)
     assert "Shall I place it" in text
+
+
+async def test_genie_falls_back_when_the_model_stops_after_a_search(db, model):
+    """Found on the live site: a busy model after a search gave "I lost my connection" instead of an answer."""
+    user = await new_user(db)
+    model.script = [tool_turn(("search_restaurants", {"query": "dosa"})), *[503 for _ in config.llm.models]]
+    text, stats = await talk(db, user, "masala dosa", "llm")
+    assert stats.fell_back and "Shall I place it" in text and "lost my connection" not in text
+
+
+async def test_genie_does_not_repeat_a_change_when_the_model_stops(db, model):
+    user = await new_user(db)
+    model.script = [tool_turn(("add_to_cart", {"dish_id": "D0001"})), *[503 for _ in config.llm.models]]
+    text, stats = await talk(db, user, "mysore masala dosa", "llm")
+    assert text == "I lost my connection for a moment. Please send that again." and not stats.fell_back
+    assert (await view_cart(db, user))["items"][0]["quantity"] == 1
 
 
 async def test_a_busy_model_is_skipped_and_the_working_one_remembered(model, monkeypatch):

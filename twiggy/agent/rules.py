@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import inf
 
 from ..catalog import Restaurant, catalog
-from .language import without_allergy_words
+from .language import is_yes, without_allergy_words
 
 NUMBERS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
@@ -122,6 +122,10 @@ class Planner:
             return await self.track()
         if self.says("usual"):
             return await self.usual()
+        if self.options and is_yes(self.text):  # "yes" to a numbered list: ask which one, keep the list
+            self.state.options = self.options
+            last = len(self.options)
+            return self.say(f"Which one would you like? Reply with a number from 1 to {last}.")
         picked = re.fullmatch(
             r"\W*(?:the |option |number )?(1|2|3|first|second|third|pehla|doosra|teesra)(?: one| wala)?\W*", self.text
         )
