@@ -54,6 +54,26 @@ def test_a_mixed_yes_is_not(text):
     assert not is_yes(text)
 
 
+@pytest.mark.parametrize(
+    "text", ["haanji", "bilkul", "order karo", "kardo", "mangwa lo", "chalega", "chalo theek hai", "haan order kardo"]
+)
+def test_everyday_hinglish_yes_is_accepted(text):
+    assert is_yes(text) and not is_no(text)
+
+
+@pytest.mark.parametrize("text", ["nahi chahiye", "abhi nahi", "cancel karo", "band kardo", "mat mangwao"])
+def test_everyday_hinglish_no_is_accepted(text):
+    assert is_no(text) and not is_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["bilkul nahi", "order mat karo", "haan lekin do", "chalega kya?  aur sasta", "perfect", "ha ha", "karo na 2"],
+)
+def test_an_unclear_hinglish_reply_never_orders(text):
+    assert not is_yes(text)
+
+
 def test_allergies_and_diet_said_in_chat():
     assert is_no("nahi")
     assert stated_allergens("no peanuts please") == ["peanut"]

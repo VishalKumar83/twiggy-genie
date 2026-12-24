@@ -9,9 +9,14 @@ from ..profile import User, normalise_allergens
 YES = re.compile(
     r"yes|y|yep|yeah|yup|sure|ok|okay|confirm|confirmed|go ahead|do it|place it|place (the |my )?order|order it"
     r"|checkout|check out|confirm (the |my )?order"
-    r"|haan?|haan? ji|ji|ji haan?|theek hai|thik hai|kar do|order kar do|mangwa do"
+    # Hinglish: "haanji", "bilkul", "chalo theek hai", "order kardo", "mangwa lo"
+    r"|(haan?|han)( ?ji)?|ji( haan?)?|bilkul|pakka|chalega|(chalo )?(theek|thik|sahi) (hai|h)"
+    r"|(order )?(kar ?do|karo)|mangwa ?(do|lo)"
 )
-NO = re.compile(r"no|n|nope|nah|don'?t|stop|cancel|cancel it|not now|leave it|nahi|nahin|mat karo|rehne do")
+NO = re.compile(
+    r"no|n|nope|nah|don'?t|stop|cancel|cancel it|not now|leave it"
+    r"|(abhi )?nahin?( chahiye)?|mat (karo|mangwao)|rehne do|(cancel|band) kar(o| ?do)"
+)
 FILLER = re.compile(r"\b(please|pls|thanks|thank you|genie|bhai|yaar)\b")
 
 
@@ -28,7 +33,7 @@ def is_yes(message: str) -> bool:
         return True
     # "haan kar do", "yes place the order": every part must itself be a yes.
     first, _, rest = text.partition(" ")
-    return bool(re.fullmatch(r"yes|haan?|ok|okay|sure", first) and YES.fullmatch(rest))
+    return bool(re.fullmatch(r"yes|haan?|han|haanji|bilkul|ok|okay|sure", first) and YES.fullmatch(rest))
 
 
 def is_no(message: str) -> bool:
