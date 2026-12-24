@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ProfileDialog, Welcome } from './Account.js';
-import { api, ApiError, guest, stream, type CartView, type ChatEvent, type OrderView, type User } from './api.js';
+import { api, ApiError, guest, returning, stream, type CartView, type ChatEvent, type OrderView, type User } from './api.js';
 import { CartTicket, OrderTracker, STATUS_TEXT } from './Ticket.js';
 import { useVoice } from './voice.js';
 
@@ -9,11 +9,14 @@ interface Entry { from: 'user' | 'genie' | 'update'; text: string; tools?: ToolE
 interface Ideas { greeting: string; prompts: string[] }
 
 export function App() {
-  const [user, setUser] = useState<User | null>();
-  useEffect(() => { api('GET', '/me').then((r) => setUser(r.user), () => setUser(null)); }, []);
+  const [user, setUser] = useState<User | null | undefined>(() => (returning.get() ? undefined : null));
+  // The answer never replaces a user who signed in while it was on its way.
+  useEffect(() => { api('GET', '/me').then((r) => setUser((u) => u ?? r.user), () => setUser((u) => u ?? null)); }, []);
+  useEffect(() => { if (user?.email) returning.set(true); }, [user]);
   const logout = async () => {
     await api('POST', '/auth/logout').catch(() => {});
     guest.set(null);
+    returning.set(false);
     setUser(null);
   };
   if (user === undefined) return <p className="loading" role="status">Opening Twiggy…</p>;

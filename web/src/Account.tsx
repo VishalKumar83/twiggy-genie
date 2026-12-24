@@ -5,6 +5,13 @@ const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const DIETS = [['veg', 'Vegetarian'], ['jain', 'Jain'], ['eggetarian', 'Eggetarian'], ['nonveg', 'Non-vegetarian']] as const;
 const ALLERGENS = ['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish'];
 
+/** One tap starts a new guest with one of these, so a visitor can try the safety rules without filling in a form. */
+const STARTERS = [
+  { name: 'Asha', label: 'Vegetarian, peanut allergy', where: 'Bengaluru, ₹500 budget', diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 },
+  { name: 'Jinesh', label: 'Jain', where: 'Mumbai, ₹600 budget', diet: 'jain', allergens: [], city: 'Mumbai', budget: 600 },
+  { name: 'Rahul', label: 'Non-vegetarian, shellfish allergy', where: 'Chennai, no budget', diet: 'nonveg', allergens: ['shellfish'], city: 'Chennai', budget: null },
+];
+
 function readProfile(form: FormData) {
   const text = (k: string) => String(form.get(k) ?? '').trim();
   return {
@@ -39,24 +46,29 @@ export function Welcome({ onUser }: { onUser: (u: User) => void }) {
   const [mode, setMode] = useState<'guest' | 'signup' | 'login'>('guest');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
+  const attempt = async (signIn: () => Promise<User>) => {
     setBusy(true);
     setError('');
     try {
-      const login = { email: form.get('email'), password: form.get('password') };
-      if (mode === 'guest') {
-        guest.set((await api('POST', '/eval/token', readProfile(form))).token);
-        onUser((await api('GET', '/me')).user);
-      } else {
-        guest.set(null);
-        onUser((await api('POST', `/auth/${mode}`, mode === 'signup' ? { ...login, profile: readProfile(form) } : login)).user);
-      }
+      onUser(await signIn());
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
     }
+  };
+  const enterAsGuest = async (profile: object): Promise<User> => {
+    guest.set((await api('POST', '/eval/token', profile)).token);
+    return (await api('GET', '/me')).user;
+  };
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    void attempt(async () => {
+      const login = { email: form.get('email'), password: form.get('password') };
+      if (mode === 'guest') return enterAsGuest(readProfile(form));
+      guest.set(null);
+      return (await api('POST', `/auth/${mode}`, mode === 'signup' ? { ...login, profile: readProfile(form) } : login)).user;
+    });
   };
   return (
     <main className="welcome">
@@ -76,6 +88,13 @@ export function Welcome({ onUser }: { onUser: (u: User) => void }) {
             <label className="field">Email<input name="email" type="email" required autoComplete="email" /></label>
             <label className="field">Password<input name="password" type="password" required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
           </>
+        )}
+        {mode === 'guest' && (
+          <fieldset className="starters" disabled={busy}><legend>Start in one tap as</legend>
+            {STARTERS.map(({ label, where, ...profile }) => (
+              <button type="button" key={label} onClick={() => attempt(() => enterAsGuest(profile))}><b>{label}</b><small>{where}</small></button>))}
+            <p className="fine">Or set your own profile:</p>
+          </fieldset>
         )}
         {mode !== 'login' && <ProfileFields />}
         {error && <p className="error" role="alert">{error}</p>}

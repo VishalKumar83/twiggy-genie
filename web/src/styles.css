@@ -81,6 +81,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; } legend { padding: 0
 .card { align-self: center; justify-self: center; width: min(100%, 480px); padding: 32px 24px; display: grid; gap: 16px; }
 .tabs { display: flex; border-bottom: 1px solid var(--line); }
 .tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 6px 14px; } .tabs [aria-pressed=true] { border-color: var(--leaf); font-weight: 650; }
+.starters { display: grid; gap: 8px; }
+.starters button { display: grid; justify-items: start; padding: 9px 14px; text-align: left; white-space: normal; } .starters small { color: var(--muted); font-size: .875rem; } .starters .fine { margin-top: 10px; }
 dialog { width: min(94vw, 520px); max-height: 92dvh; padding: 24px; border: 0; border-radius: 16px; color: var(--ink); background: var(--paper); } dialog::backdrop { background: #12241e99; }
 dialog form, .connect { display: grid; gap: 14px; } .connect { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); justify-items: start; }
 .token { padding: 10px; background: var(--page); border-radius: 8px; user-select: all; }

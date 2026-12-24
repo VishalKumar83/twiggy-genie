@@ -11,6 +11,7 @@ from twiggy.catalog import SearchFilters, catalog, get_menu, search_restaurants,
 from twiggy.errors import AppError
 from twiggy.orders import cancel_order, place_order, preview_order, track_order
 from twiggy.profile import CITIES, DIETS, TRACKED_ALLERGENS, ProfileInput, normalise_allergens
+from twiggy.suggestions import suggestions
 
 from .helpers import advance, code_of, new_user, pick
 
@@ -54,6 +55,14 @@ async def test_search_uses_the_profile_budget_unless_a_price_is_given(db):
     user = await new_user(db, budget=200)
     assert max(d["price"] for d in await found_dishes(db, user)) <= 200
     assert max(d["price"] for d in await found_dishes(db, user, max_price=900)) > 200
+
+
+async def test_suggestions_are_only_things_the_user_can_order(db):
+    for city, has_desserts in [("Mumbai", False), ("Pune", True)]:
+        prompts = (await suggestions(db, await new_user(db, city=city, diet="jain")))["prompts"]
+        assert len(prompts) == 3
+        if not has_desserts:
+            assert not any("meetha" in p or "dessert" in p for p in prompts)
 
 
 async def test_restaurant_descriptions_are_never_returned(db):

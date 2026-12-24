@@ -7,6 +7,13 @@ export const guest = {
   set: (token: string | null) => (token ? sessionStorage.setItem(GUEST, token) : sessionStorage.removeItem(GUEST)),
 };
 
+/** Whether this browser signed in before. If not, the welcome page shows at once instead of waiting for the server. */
+const RETURNING = 'twiggy_returning';
+export const returning = {
+  get: () => localStorage.getItem(RETURNING) === '1' || guest.get() !== null,
+  set: (yes: boolean) => (yes ? localStorage.setItem(RETURNING, '1') : localStorage.removeItem(RETURNING)),
+};
+
 export class ApiError extends Error {
   constructor(message: string, public code: string, public status: number) { super(message); }
 }
