@@ -36,13 +36,13 @@ class User:
 TRACKED_ALLERGENS = ["peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "shellfish"]
 
 _ALLERGEN_WORDS = {
-    "peanut": "peanuts groundnut groundnuts moongphali mungfali",
-    "tree_nut": "tree_nuts treenut cashew cashews almond almonds walnut pistachio",
+    "peanut": "peanuts groundnut groundnuts moongphali mungfali mungphali",
+    "tree_nut": "tree_nuts treenut cashew cashews almond almonds walnut walnuts pistachio pistachios kaju badam",
     "dairy": "milk lactose doodh paneer cheese",
     "gluten": "wheat maida",
     "soy": "soya soybean",
     "egg": "eggs anda",
-    "shellfish": "prawn prawns shrimp crab lobster crustacean crustaceans",
+    "shellfish": "prawn prawns shrimp shrimps crab crabs lobster lobsters crustacean crustaceans",
 }
 ALLERGEN_ALIASES = {word: [allergen] for allergen, words in _ALLERGEN_WORDS.items() for word in words.split()}
 ALLERGEN_ALIASES["nut"] = ALLERGEN_ALIASES["nuts"] = ["peanut", "tree_nut"]

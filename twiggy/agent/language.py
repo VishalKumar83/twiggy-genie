@@ -41,8 +41,8 @@ def is_no(message: str) -> bool:
 
 
 _AVOIDABLE = (
-    "peanuts?|groundnuts?|moongphali|mungfali|tree nuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?|dairy|milk"
-    "|lactose|doodh|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|lobsters?|fish"
+    "peanuts?|groundnuts?|moongphali|mungfali|mungphali|tree nuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?"
+    "|kaju|badam|dairy|milk|lactose|doodh|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|lobsters?|fish"
 )
 # "a, b and c". People also join the list with "&", "/" or "+", as in "nuts & dairy" or "nuts/dairy".
 _LIST = rf"(?P<list>(?:{_AVOIDABLE})(?:(?:\s*[,&/+]\s*(?:and\s+|or\s+)?|\s+(?:and|or|aur|ya)\s+)(?:{_AVOIDABLE}))*)"
@@ -51,10 +51,12 @@ _CANNOT_EAT = r"(?:can[’']?t|cannot|can not|don[’']?t|do not)\s+(?:eat|have|
 _AVOID = [
     # Words before the list: "no peanuts", "I can't eat dairy", "intolerant to gluten"
     re.compile(
-        rf"\b(?:no|without|avoid|allergic to|allergy to|intolerant to|{_CANNOT_EAT}|bina|minus)\s+(?:any\s+)?{_LIST}\b"
+        rf"\b(?:no|without|avoid|allergic to|allergy to|intolerant to|{_CANNOT_EAT}|bina|minus)\s+(?:(?:any|all|the)\s+)?{_LIST}\b"
     ),
+    # A label before the list: "allergy: nuts", "allergies: peanuts, dairy"
+    re.compile(rf"\b(?:allergy|allergies)\s*:\s*{_LIST}\b"),
     # Words after the list: "nut-free", "peanut allergic", "lactose intolerant", "doodh nahi"
-    re.compile(rf"\b{_LIST}[\s-]*(?:free|allergy|allergic|intolerant|intolerance|se allergy|nahi|mat)\b"),
+    re.compile(rf"\b{_LIST}[\s-]*(?:free|allergy|allergies|allergic|intolerant|intolerance|se allergy|nahi|mat)\b"),
 ]
 
 

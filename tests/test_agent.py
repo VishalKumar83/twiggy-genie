@@ -100,6 +100,11 @@ def test_allergies_and_diet_said_in_chat():
         ("allergic to nuts & dairy", ["dairy", "peanut", "tree_nut"]),
         ("no peanuts/milk", ["dairy", "peanut"]),
         ("no egg + fish", ["egg", "fish"]),
+        ("I have peanut allergies", ["peanut"]),
+        ("allergies: peanuts, dairy", ["dairy", "peanut"]),
+        ("allergic to all nuts", ["peanut", "tree_nut"]),
+        ("kaju badam nahi", ["tree_nut"]),
+        ("badam milk please", []),  # asking for a dish, not avoiding it
     ],
 )
 def test_everyday_ways_of_saying_an_allergy(text, allergens):
@@ -122,6 +127,31 @@ def test_everyday_ways_of_saying_an_allergy(text, allergens):
 )
 def test_everyday_ways_of_saying_veg(text, diet):
     assert stated_diet(text) == diet
+
+
+@pytest.mark.parametrize(
+    "word, allergen",
+    [
+        ("walnuts", "tree_nut"),
+        ("pistachios", "tree_nut"),
+        ("kaju", "tree_nut"),
+        ("mungphali", "peanut"),
+        ("shrimps", "shellfish"),
+        ("crabs", "shellfish"),
+        ("lobsters", "shellfish"),
+    ],
+)
+def test_every_allergy_word_becomes_a_label_the_dataset_uses(word, allergen):
+    """Before the fix "walnuts" stayed "walnuts". No dish has that label, so nothing was blocked."""
+    assert stated_allergens(f"allergic to {word}") == [allergen]
+
+
+async def test_an_allergy_said_as_a_plural_is_enforced(db):
+    user = await new_user(db)
+    nutty = await pick(db, lambda d: "tree_nut" in d.allergens)
+    text, _ = await talk(db, user, f"{nutty.name}, I am allergic to walnuts")
+    assert "won't add it" in text
+    assert (await view_cart(db, user))["items"] == []
 
 
 async def test_cant_eat_is_enforced_when_ordering(db):
