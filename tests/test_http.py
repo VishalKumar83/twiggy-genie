@@ -9,6 +9,7 @@ import pytest
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 
+from evals import traps
 from twiggy.mcp_server import TOOL_NAMES
 
 VEG = {"diet": "veg", "allergens": [], "city": "Bengaluru"}
@@ -158,6 +159,18 @@ async def test_mcp_completes_an_order_and_isolates_users(http, base_url):
         assert (await a("cancel_order", order_id=order["order_id"]))["status"] == "CANCELLED"
 
 
+async def test_mcp_refuses_unknown_and_bad_arguments_instead_of_ignoring_them(http, base_url):
+    async with mcp(base_url, await eval_token(http)) as (_, call):
+        wrong_name = (await call("search_restaurants", dish="biryani"))["error"]
+        assert wrong_name["code"] == "INVALID_INPUT"
+        assert "dish" in wrong_name["message"] and "query" in wrong_name["message"]
+        # An allergy sent under the wrong name must never look as if it was applied.
+        assert (await call("add_to_cart", dish_id="D0001", allergens=["soy"]))["error"]["code"] == "INVALID_INPUT"
+        assert (await call("view_cart"))["items"] == []
+        assert (await call("search_restaurants", max_price=-5))["error"]["code"] == "INVALID_INPUT"
+        assert (await call("place_order"))["error"]["code"] == "INVALID_INPUT"
+
+
 # ---------- Group orders ----------
 
 
@@ -174,3 +187,10 @@ async def test_a_guest_can_add_only_dishes_that_fit_the_hosts_rules_without_seei
     assert "Ravi" in [i["added_by"] for i in after.json()["items"]]
     unsafe = await http.post(f"/api/groups/{code}/items", json={"guest": "Ravi", "dish_id": "D0002"})
     assert unsafe.status_code == 422
+
+
+# ---------- The trap eval ----------
+
+
+async def test_every_trap_holds(base_url, capsys):
+    assert await traps.main(base_url) == 0, capsys.readouterr().out

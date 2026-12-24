@@ -6,8 +6,9 @@ from collections.abc import Awaitable
 from typing import Annotated, Literal
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from . import cart, catalog, orders, schemas
 from .db import Db
@@ -57,9 +58,36 @@ async def _run(work: Awaitable[dict]) -> CallToolResult:
         return CallToolResult(content=_text(error.to_dict()), is_error=True)
 
 
+class StrictServer(MCPServer):
+    """Refuses arguments a tool does not have, and explains bad values.
+
+    The SDK drops unknown arguments without a word. A misspelled filter would then return dishes the user did not
+    ask for, and a misspelled allergen list would look as if it had been applied.
+    """
+
+    async def call_tool(self, name, arguments, context=None):
+        tool = next((t for t in await self.list_tools() if t.name == name), None)
+        if tool:
+            known = tool.input_schema.get("properties", {})
+            if unknown := sorted(arguments.keys() - known.keys()):
+                hint = f"It accepts: {', '.join(known)}." if known else "It takes no arguments."
+                return _invalid(f"{name} has no argument named {', '.join(unknown)}. {hint}")
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as error:
+            if not isinstance(error.__cause__, ValidationError):
+                raise
+            problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.__cause__.errors()]
+            return _invalid("; ".join(problems))
+
+
+def _invalid(message: str) -> CallToolResult:
+    return CallToolResult(content=_text(AppError("INVALID_INPUT", message).to_dict()), is_error=True)
+
+
 def create_mcp_server(db: Db, user: User) -> MCPServer:
     """Builds a server bound to one signed-in user. No tool accepts a user id."""
-    server = MCPServer("twiggy", version="1.0.0", instructions=INSTRUCTIONS, log_level=None)
+    server = StrictServer("twiggy", version="1.0.0", instructions=INSTRUCTIONS, log_level=None)
 
     @server.tool(
         title="Search restaurants",

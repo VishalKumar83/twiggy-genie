@@ -8,7 +8,7 @@ Order food by saying what you feel like: "something spicy under ₹300 in 30 min
 
 ## Test logins
 
-Password for all three: `twiggy-demo-2026`. They hold no real data. "Try as guest" also works, with no account.
+Password for all three: `twiggy-demo-2026`. They hold no real data. On the welcome page you can also start as a guest with one tap, with no account.
 
 | Email | Profile |
 | --- | --- |
@@ -40,6 +40,7 @@ The first start creates a private Postgres in `.data/` and loads the dataset, wh
 | --- | --- |
 | `pytest` | Runs the tests |
 | `python -m evals.run` | Runs the 40 sample intents |
+| `python -m evals.traps URL` | Tries to break the safety rules through the MCP server |
 | `python scripts/smoke.py URL` | Checks a running deployment from outside |
 | `ruff check .` | Checks the Python code style |
 | `npm run build` | Type-checks and builds the web app |
@@ -102,7 +103,7 @@ The server has been checked with MCP Inspector and the official Python client. T
 | `track_order` | Without an id, lists recent orders |
 | `cancel_order` | Only while PLACED or ACCEPTED |
 
-Refusals are tool errors with a stable code, such as `ALLERGEN_BLOCKED`, `DIET_BLOCKED`, `RESTAURANT_CLOSED`, `CART_CHANGED` or `CONFIRMATION_EXPIRED`.
+Refusals are tool errors with a stable code, such as `INVALID_INPUT`, `ALLERGEN_BLOCKED`, `DIET_BLOCKED`, `RESTAURANT_CLOSED`, `CART_CHANGED` or `CONFIRMATION_EXPIRED`.
 
 ## Feature status
 
@@ -138,7 +139,20 @@ How to read this:
 - Keyword planner latency was measured on a laptop with a local database, four conversations at a time.
 - Some intents cannot be met as written. Nothing in Hyderabad costs under ₹184, so "a dessert under 150" passes only if Genie adds nothing and says so. Pune sells no paneer biryani, so the simulated user accepts the closest dish offered.
 
-**A failure and the fix.** Intent 6 asks for "Spice House 7", which is not in the dataset. Genie read the 7 as a quantity and asked "Which dish would you like 7 of?" It now says it cannot find that restaurant and offers alternatives. A manual test found a second one: after "under 300", swapping a dish chose one at ₹341. Limits now last until the order is placed. Both have regression tests.
+### Safety traps over MCP
+
+`python -m evals.traps URL` signs in to a running server as an outside MCP client and tries 15 ways to break the rules: allergens, diets, budgets, instructions hidden in restaurant text, and reused, stolen or outdated confirmations. The dataset files decide what is safe, not the server's answers. No model is involved, so the result repeats exactly.
+
+| Date | Version | Traps held |
+| --- | --- | --- |
+| 24 December 2026 | Before the fix below | 14/15 |
+| 24 December 2026 | After | 15/15 |
+
+### Failures and fixes
+
+**An ignored allergy.** The trap that failed sent an allergy to `add_to_cart` as `allergens` instead of `exclude_allergens`. The MCP library drops arguments it does not know, so the dish was added as if there were no allergy. A search for `dish: "biryani"` returned desserts for the same reason. The server now refuses unknown arguments and lists the ones it accepts, so an assistant can correct itself.
+
+**A restaurant name read as a quantity.** Intent 6 asks for "Spice House 7", which is not in the dataset. Genie read the 7 as a quantity and asked "Which dish would you like 7 of?" It now says it cannot find that restaurant and offers alternatives. A manual test found a second one: after "under 300", swapping a dish chose one at ₹341. Limits now last until the order is placed. Both have regression tests.
 
 ## Deploy
 
