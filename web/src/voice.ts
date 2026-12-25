@@ -4,6 +4,9 @@ const Recognition = (window as any).SpeechRecognition ?? (window as any).webkitS
 const NOTHING_HEARD_MS = 10_000;
 const PAUSE_MS = 1_800; // a pause this long means the person has finished
 const CLOSING_MS = 1_500;
+const OPENING_MS = 2_500; // a microphone that has not opened by now is stuck
+const RELEASE_MS = 300; // lets the browser let go of the microphone
+const ATTEMPTS = 3;
 
 const PROBLEMS: Record<string, string> = {
   'not-allowed': 'Allow the microphone in your browser to speak your order.',
@@ -22,21 +25,22 @@ interface Handlers {
 /** Speech in and out through the browser. Indian English also copes well with Hinglish. */
 export function useVoice(handlers: Handlers) {
   const [listening, setListening] = useState(false);
+  const [ready, setReady] = useState(false); // the microphone is open, so the person can talk
   const [speaks, setSpeaks] = useState(false);
-  const active = useRef<any>(null);
+  const stopNow = useRef(() => {});
+  // Safari often fails to open the microphone for a second recogniser, so one is kept and reused.
+  const kept = useRef<{ r: any; running: boolean } | null>(null);
   // Speech ends long after the tap that started it, so always use the handlers of the latest render.
   const latest = useRef(handlers);
   latest.current = handlers;
 
   const toggleMic = () => {
-    if (listening) return active.current?.stop();
-    speechSynthesis.cancel();
-    const r = new Recognition();
-    r.lang = 'en-IN';
-    r.interimResults = true;
+    if (listening) return stopNow.current();
+    if (speechSynthesis.speaking) speechSynthesis.cancel();
     let heard = '';
     let problem = '';
     let finished = false;
+    let stopping = false;
     let timer = 0;
     const after = (ms: number, then: () => void) => { clearTimeout(timer); timer = window.setTimeout(then, ms); };
 
@@ -47,28 +51,65 @@ export function useVoice(handlers: Handlers) {
       finished = true;
       clearTimeout(timer);
       setListening(false);
+      setReady(false);
       if (heard) latest.current.onHeard(heard);
       else latest.current.onProblem(problem || NOT_HEARD);
     };
-    const close = () => { r.stop(); after(CLOSING_MS, () => { r.abort(); finish(); }); };
-
-    r.onresult = (e: any) => {
-      const words = Array.from(e.results, (result: any) => result[0].transcript.trim()).join(' ').trim();
-      if (finished || !words || words === heard) return;
-      heard = words;
-      latest.current.onHearing(heard);
-      after(PAUSE_MS, close); // Safari keeps listening until it is told to stop
+    const close = () => {
+      stopping = true;
+      kept.current?.r.stop();
+      after(CLOSING_MS, () => { kept.current?.r.abort(); finish(); });
     };
-    r.onerror = (e: any) => { problem = PROBLEMS[e.error] ?? NOT_HEARD; };
-    r.onend = finish;
-    active.current = { stop: close };
-    after(NOTHING_HEARD_MS, close);
-    try {
-      r.start();
-      setListening(true);
-    } catch {
-      finish();
-    }
+    const retry = (attempt: number) => {
+      const old = kept.current;
+      kept.current = null; // the old one is stuck, so the next attempt gets a new one
+      if (old) {
+        old.r.onresult = old.r.onerror = old.r.onend = old.r.onstart = old.r.onaudiostart = null;
+        old.r.abort();
+      }
+      after(RELEASE_MS, () => open(attempt + 1));
+    };
+
+    const open = (attempt: number) => {
+      const mine = (kept.current ??= { r: new Recognition(), running: false });
+      const { r } = mine;
+      const last = attempt === ATTEMPTS;
+      const opened = () => {
+        setReady(true);
+        after(NOTHING_HEARD_MS, close);
+      };
+      r.lang = 'en-IN';
+      r.interimResults = true;
+      r.onstart = r.onaudiostart = () => { if (!finished && !stopping && !heard) opened(); };
+      r.onresult = (e: any) => {
+        const words = Array.from(e.results, (result: any) => result[0].transcript.trim()).join(' ').trim();
+        if (finished || !words || words === heard) return;
+        heard = words;
+        latest.current.onHearing(heard);
+        if (!stopping) after(PAUSE_MS, close); // Safari keeps listening until it is told to stop
+      };
+      r.onerror = (e: any) => { problem = PROBLEMS[e.error] ?? ''; };
+      const begun = Date.now();
+      r.onend = () => {
+        mine.running = false;
+        const failedToOpen = !heard && !problem && !stopping && Date.now() - begun < 1_500;
+        if (failedToOpen && !last && !finished) retry(attempt);
+        else finish();
+      };
+      after(OPENING_MS, () => { if (last) opened(); else retry(attempt); });
+      try {
+        r.start();
+        mine.running = true;
+      } catch {
+        if (last) finish();
+        else retry(attempt);
+      }
+    };
+
+    stopNow.current = close;
+    setListening(true);
+    if (kept.current?.running) retry(0); // the last command has not let go of the microphone yet
+    else open(1);
   };
   const read = (text: string) => {
     speechSynthesis.cancel();
@@ -77,7 +118,7 @@ export function useVoice(handlers: Handlers) {
     speechSynthesis.speak(u);
   };
   return {
-    canListen: Boolean(Recognition), listening, toggleMic, speaks,
+    canListen: Boolean(Recognition), listening, ready, toggleMic, speaks,
     speak: (text: string) => { if (speaks) read(text); },
     toggleSpeech: () => {
       if (speaks) speechSynthesis.cancel();

@@ -174,7 +174,7 @@ function Genie({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
         </div>
         <form className="composer" onSubmit={(e) => { e.preventDefault(); void say(draft); }}>
           <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} aria-label="Message Genie"
-            placeholder={voice.listening ? 'Listening…' : 'Try “kuch teekha 250 se kam”'} />
+            placeholder={voice.ready ? 'Listening…' : voice.listening ? 'Opening the microphone…' : 'Try “kuch teekha 250 se kam”'} />
           {voice.canListen && <button type="button" aria-pressed={voice.listening} disabled={busy && !voice.listening} onClick={voice.toggleMic}>{voice.listening ? 'Stop' : 'Speak'}</button>}
           <button className="primary" disabled={busy || !draft.trim()}>Send</button>
         </form>
