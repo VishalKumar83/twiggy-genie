@@ -505,3 +505,8 @@ async def test_the_keyword_planner_explains_the_quantity_limit(db):
     user = await new_user(db, city="Chennai")
     assert "at most 20" in (await talk(db, user, "25 biryanis"))[0]
     assert (await view_cart(db, user))["items"] == []
+
+
+async def test_the_keyword_planner_knows_how_phones_spell_meetha(db):
+    user = await new_user(db, diet="veg")
+    assert "Shall I place it?" in (await talk(db, user, "Kuch mitha"))[0]

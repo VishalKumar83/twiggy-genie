@@ -23,7 +23,7 @@ CUISINES = {
     r"\b(street food|chaat|snacks?)\b": "Street Food",
     r"\b(healthy|light|halka)\b": "Healthy",
     r"\bseafood\b": "Seafood",
-    r"\b(desserts?|sweets?|meetha|mithai)\b": "Desserts",
+    r"\b(desserts?|sweets?|meetha|meethi|mitha|mithai)\b": "Desserts",
 }
 SEAFOOD = {"prawn", "crab", "fish"}
 CHEAPER = "cheap|cheaper|cheapest|sasta|sasti|saste|less expensive"

@@ -84,7 +84,12 @@ function Genie({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
     return () => { live = false; };
   }, [orderId, post]);
 
-  const voice = useVoice((heard) => void say(heard), problem);
+  const voice = useVoice({
+    onHearing: setDraft,
+    // Never drop what was said: if Genie is still busy, keep it in the box, ready to send.
+    onHeard: (heard) => { if (busy) setDraft(heard); else void say(heard); },
+    onProblem: problem,
+  });
 
   async function say(message: string) {
     const text = message.trim();
@@ -170,7 +175,7 @@ function Genie({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
         <form className="composer" onSubmit={(e) => { e.preventDefault(); void say(draft); }}>
           <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={1000} aria-label="Message Genie"
             placeholder={voice.listening ? 'Listening…' : 'Try “kuch teekha 250 se kam”'} />
-          {voice.canListen && <button type="button" aria-pressed={voice.listening} onClick={voice.toggleMic}>{voice.listening ? 'Stop' : 'Speak'}</button>}
+          {voice.canListen && <button type="button" aria-pressed={voice.listening} disabled={busy && !voice.listening} onClick={voice.toggleMic}>{voice.listening ? 'Stop' : 'Speak'}</button>}
           <button className="primary" disabled={busy || !draft.trim()}>Send</button>
         </form>
       </main>
