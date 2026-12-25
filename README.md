@@ -119,7 +119,7 @@ Refusals are tool errors with a stable code, such as `INVALID_INPUT`, `ALLERGEN_
 | G2 | "My usual" from past orders | Done |
 | G3 | Live tracking in chat (SSE) | Done |
 | Bonus | Hinglish, group orders by link, time-of-day suggestions | Done |
-| Bonus | Voice in and out | Works with a real microphone on a laptop. iPhones, where Safari's own speech recognition stopped after one command, record the voice and Gemini turns it into text; this needs a model key and has not been confirmed on a real iPhone yet |
+| Bonus | Voice in and out | Works on a real laptop and a real iPhone. On iPhones, Safari's own speech recognition stopped after one command, so the app records the voice and Gemini turns it into text. That needs a model key |
 
 ## Evals
 
