@@ -138,6 +138,8 @@ class Planner:
         picked = re.fullmatch(
             r"\W*(?:the |option |number )?(1|2|3|first|second|third|pehla|doosra|teesra)(?: one| wala)?\W*", self.text
         )
+        if picked and not self.options:
+            self.options = self.offered_by_the_model(data)
         if picked and POSITIONS[picked[1]] < len(self.options):
             option = self.options[POSITIONS[picked[1]]]
             if await self.add(option["dish_id"], option["quantity"], replace_cart=True):
@@ -207,6 +209,30 @@ class Planner:
             self.say(f"Which dish would you like {ask.quantity} of?")
         else:
             self.say("What are you in the mood for: something spicy, something light, or a particular dish?")
+
+    def offered_by_the_model(self, data) -> list[dict]:
+        """The dishes named in Genie's last message, in order, for "the first one" when the model has since gone down."""
+        last = [turn["text"] for turn in self.state.transcript[-2:]]
+        if len(last) < 2 or "?" not in last[1] or "Shall I place it" in last[1]:
+            return []
+        asked, offer = last[0].lower(), last[1].lower()
+        found = []
+        for r in data.restaurants.values():
+            place = re.search(rf"\b{re.escape(r.name.lower())}(?!\w)", offer)
+            if not place or r.city != self.user.city:
+                continue
+            for dish in data.menus[r.id]:
+                if at := re.search(rf"\b{re.escape(dish.name.lower())}", offer):
+                    found.append((at.start(), -len(dish.name), abs(at.start() - place.start()), dish.id))
+        options, end = [], 0
+        quantity = (
+            understand(asked, {word for dish in data.dishes.values() for word in tokens(dish.name)}).quantity or 1
+        )
+        for start, length, _, dish_id in sorted(found):  # the longest name at each place, at the nearest restaurant
+            if start >= end:
+                options.append({"dish_id": dish_id, "quantity": quantity})
+                end = start - length
+        return options
 
     async def cancel(self) -> None:
         order = next((o for o in await self.recent_orders() if o["can_cancel"]), None)

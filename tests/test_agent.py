@@ -7,6 +7,7 @@ import pytest
 from twiggy.agent import genie, llm
 from twiggy.agent.language import effective_user, is_no, is_yes, stated_allergens, stated_diet
 from twiggy.cart import view_cart
+from twiggy.catalog import catalog
 from twiggy.config import config
 from twiggy.orders import list_orders
 from twiggy.suggestions import bowls
@@ -441,7 +442,10 @@ async def test_genie_does_not_repeat_a_change_when_the_model_stops(db, model):
     user = await new_user(db)
     model.script = [tool_turn(("add_to_cart", {"dish_id": "D0001"})), *[503 for _ in config.llm.models]]
     text, stats = await talk(db, user, "mysore masala dosa", "llm")
-    assert text == "I lost my connection for a moment. Please send that again." and not stats.fell_back
+    assert text.startswith("I lost my connection") and "Shall I place it" in text and not stats.fell_back
+    items = (await view_cart(db, user))["items"]
+    assert [(i["dish_id"], i["quantity"]) for i in items] == [("D0001", 1)]
+    assert await order_count(db, user) == 0
     assert (await view_cart(db, user))["items"][0]["quantity"] == 1
 
 
@@ -593,3 +597,19 @@ async def test_every_open_bowl_of_the_thali_leads_to_an_order(db, profile):
         user = await new_user(db, **profile)
         text, _ = await talk(db, user, f"{bowl['ask']} under ₹{bowl['from']}")
         assert text.startswith("Here's your order") and (await view_cart(db, user))["total"] <= bowl["from"], bowl
+
+
+async def test_the_keyword_planner_understands_which_dish_the_model_offered(db, model):
+    """Found by the evals: the model offered two dishes and went down before "the first one"."""
+    user = await new_user(db)
+    data = await catalog(db)
+    shops = [r for r in data.restaurants.values() if r.city == user.city and r.is_open][:2]
+    first, second = (max(data.menus[r.id], key=lambda d: len(d.name)) for r in shops)
+    offer = f"How about {first.name} from {shops[0].name} for ₹{first.price}, or {second.name} from {shops[1].name}?"
+    for reply, dish in [("the first one", first), ("second", second)]:
+        model.script = [{"content": offer}, *[503 for _ in config.llm.models]]
+        await talk(db, user, "something for two", "llm")
+        text, stats = await talk(db, user, reply, "llm")
+        assert stats.fell_back and "Shall I place it" in text
+        items = (await view_cart(db, user))["items"]
+        assert [(i["dish_id"], i["quantity"]) for i in items] == [(dish.id, 2)]

@@ -88,7 +88,7 @@ npx @modelcontextprotocol/inspector --cli https://twiggy-genie-gold.vercel.app/m
 }
 ```
 
-The server has been checked with MCP Inspector and the official Python client. The Cursor and Claude Desktop settings above have not been tried yet.
+On 25 December 2026, MCP Inspector 2.20.0 placed a full order on the live server: search, cart, preview, order, tracking and cancelling. A made-up confirmation id was refused, and so was a used one. The official Python client has been checked too. The Cursor and Claude Desktop settings above have not been tried yet.
 
 ### Tools
 
@@ -129,11 +129,12 @@ Refusals are tool errors with a stable code, such as `INVALID_INPUT`, `ALLERGEN_
 | Engine | Task success | Constraint violations | Tool calls per task | Latency per message (p50 / p95) | Cost |
 | --- | --- | --- | --- | --- | --- |
 | Keyword planner (no model) | 40/40 | 0 | 4.7 | 120 ms / 283 ms | $0 |
-| Language model (Gemini, free tier) | 38/38 | 0 | 3.9 | 4.6 s / 18.1 s | $0 on the free tier; 340k input and 3.2k output tokens |
+| Language model (Gemini, free tier) | 38/40 | 0 | 4.2 | 3.4 s / 11.7 s | $0 on the free tier; 395k input and 3.6k output tokens |
 
 How to read this:
 
-- Language model run: 23 December 2026. 2 of the 40 intents (#16 and #22) reached the free tier's daily limit and were answered by the keyword planner, so they are left out of the model row. They passed too. Results are in `evals/results/llm.json`.
+- Language model run: 25 December 2026, with `--per-minute 12`, because the free tier allows 15 requests a minute. Without it, most intents hit that limit and were answered by the keyword planner. Results are in `evals/results/llm.json`.
+- In that run Gemini was down for 2 intents and the keyword planner took over: #37 passed and #15 failed. The other failure, #34, was a mistake in the check. Both are explained below and fixed since, but the model run has not been repeated after those last two fixes.
 - Model latency includes the network to Google and the free tier's queueing, which causes the long p95.
 - The keyword planner was improved using these same 40 intents, so 40/40 shows that nothing is broken. It does not predict success on new phrasing.
 - The 40 intents are about a dozen different requests repeated across cities.
@@ -150,6 +151,15 @@ How to read this:
 | 24 December 2026 | After | 15/15 |
 
 ### Failures and fixes
+
+Two full model runs on 25 December 2026 each passed 38/40 with no constraint violations, and failed on different intents:
+
+| Run | Intent | What went wrong | Change |
+| --- | --- | --- | --- |
+| First | #16 "jain food, gluten free" | Gemini went down just after adding the dish. Genie only said "please send that again" | It now shows the cart as a preview, so the user can check it and say yes |
+| First | #20 "a dessert under 150" in Mumbai | Genie said nothing fits and stopped | It now offers other dishes within the same limits |
+| Second | #15 "chicken biryani for two" in Delhi | Gemini offered two dishes and went down. The keyword planner did not understand "the first one" | The planner now reads the dishes from Genie's last message |
+| Second | #34 "a dessert under 150" in Hyderabad | The answer was right, but the check did not recognise "we don't have any" | The check was corrected |
 
 **An ignored allergy.** The trap that failed sent an allergy to `add_to_cart` as `allergens` instead of `exclude_allergens`. The MCP library drops arguments it does not know, so the dish was added as if there were no allergy. A search for `dish: "biryani"` returned desserts for the same reason. The server now refuses unknown arguments and lists the ones it accepts, so an assistant can correct itself.
 

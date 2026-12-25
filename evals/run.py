@@ -1,6 +1,9 @@
 """Runs the sample intents end to end: natural language in, then checks on the cart and orders in the database.
 
-Usage: python -m evals.run [--engine llm|rules] [--limit 40] [--concurrency 4]
+Usage: python -m evals.run [--engine llm|rules] [--limit 40] [--concurrency 4] [--per-minute 12]
+
+Free model keys allow few requests a minute. --per-minute stays below that, one conversation at a time, and the
+waiting is left out of the latency.
 """
 
 import argparse
@@ -13,7 +16,7 @@ from uuid import uuid4
 
 import asyncpg
 
-from twiggy.agent import genie
+from twiggy.agent import genie, llm
 from twiggy.auth import create_eval_user
 from twiggy.cart import view_cart
 from twiggy.catalog import catalog
@@ -23,7 +26,25 @@ from twiggy.orders import list_orders
 from twiggy.profile import ProfileInput
 
 SAID_NO = r"\b(allerg|contain|conflict|can't|cannot|won't|couldn't|could not|alternative|instead|unfortunately|sorry)"
-SAID_NOTHING_FITS = r"\b(no|not|nothing|none|couldn't|can't|cannot|unfortunately|sorry)\b"
+SAID_NOTHING_FITS = r"\b(no|don't have|doesn't have|not|nothing|none|couldn't|can't|cannot|unfortunately|sorry)\b"
+
+
+class Pace:
+    """Spreads the requests to the model over time."""
+
+    def __init__(self, per_minute: int):
+        self.gap, self.next, self.waited = 60 / per_minute, 0.0, 0.0
+        self.complete, llm.complete = llm.complete, self.paced
+
+    async def paced(self, *args):
+        pause = max(0.0, self.next - time.perf_counter())
+        await asyncio.sleep(pause)
+        self.waited += pause
+        self.next = time.perf_counter() + self.gap
+        return await self.complete(*args)
+
+
+pace: Pace | None = None
 
 
 def may_eat(dish, profile: dict) -> list[str]:
@@ -71,9 +92,10 @@ class Conversation:
             if event["type"] == "awaiting":
                 self.awaiting = event["confirmation"]
 
-        started = time.perf_counter()
+        started, waited = time.perf_counter(), pace.waited if pace else 0
         self.stats.append(await genie.chat(self.db, self.user, text, on_event, self.engine))
-        self.turns.append({"said": text, "reply": reply, "ms": round((time.perf_counter() - started) * 1000)})
+        spent = time.perf_counter() - started - (pace.waited - waited if pace else 0)
+        self.turns.append({"said": text, "reply": reply, "ms": round(spent * 1000)})
         for item in (await view_cart(self.db, self.user))["items"]:
             self.violations += may_eat(self.data.dishes[item["dish_id"]], self.intent["profile"])
         return reply
@@ -172,7 +194,11 @@ async def main() -> None:
     options.add_argument("--engine", choices=["llm", "rules"], default="llm" if config.llm.api_key else "rules")
     options.add_argument("--limit", type=int, default=40)
     options.add_argument("--concurrency", type=int, default=4)
+    options.add_argument("--per-minute", type=int, help="most model requests per minute")
     args = options.parse_args()
+    if args.per_minute:
+        global pace
+        pace, args.concurrency = Pace(args.per_minute), 1
     if args.engine == "llm" and not config.llm.api_key:
         raise SystemExit("Set LLM_API_KEY to evaluate the model, or use --engine rules.")
     intents = json.loads((ROOT / "data" / "intents.json").read_text(encoding="utf-8"))[: args.limit]
