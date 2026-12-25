@@ -38,6 +38,35 @@ ANY_TIME = [
 ]
 
 
+# The bowls of the thali on the web page: key, label, what Genie is asked, and the search behind it.
+BOWLS = [
+    ("spicy", "Spicy", "something spicy", {"min_spice": 3}),
+    ("sweet", "Sweet", "something sweet", {"cuisine": "Desserts"}),
+    ("mild", "Mild", "something mild", {"max_spice": 1}),
+    ("dosa", "Dosa", "a dosa", {"query": "dosa"}),
+    ("biryani", "Biryani", "biryani", {"query": "biryani"}),
+    ("street", "Street food", "street food", {"cuisine": "Street Food"}),
+    ("paneer", "Paneer", "paneer", {"query": "paneer"}),
+    ("healthy", "Healthy", "something healthy", {"cuisine": "Healthy"}),
+    ("chinese", "Chinese", "chinese food", {"cuisine": "Chinese"}),
+    ("south", "South Indian", "south indian food", {"cuisine": "South Indian"}),
+    ("north", "North Indian", "north indian food", {"cuisine": "North Indian"}),
+    ("pizza", "Pizza", "pizza", {"query": "pizza"}),
+]
+
+
+async def bowls(db: Db, user: User) -> list[dict]:
+    """The first six kinds of food this user can order within their budget, each with its lowest price."""
+    found = []
+    for key, label, ask, filters in BOWLS:
+        if len(found) < 6:
+            cheapest = await search_restaurants(db, user, SearchFilters(**filters, sort="price", limit=1))
+            if cheapest["restaurants"]:
+                price = cheapest["restaurants"][0]["dishes"][0]["price"]
+                found.append({"key": key, "label": label, "ask": ask, "from": price})
+    return found
+
+
 def _for_hour(hour: int) -> tuple[str, list]:
     if 5 <= hour < 11:
         return "Good morning", MORNING
@@ -61,4 +90,4 @@ async def suggestions(db: Db, user: User) -> dict:
     usual = await usual_order(db, user)
     if usual:
         prompts.insert(0, f"My usual from {usual['restaurant_name']}")
-    return {"greeting": greeting, "usual": usual, "prompts": prompts}
+    return {"greeting": greeting, "usual": usual, "prompts": prompts, "bowls": await bowls(db, user)}

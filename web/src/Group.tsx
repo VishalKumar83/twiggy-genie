@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
+import { Food, pictureOf } from './Thali.js';
+import { Plate } from './Ticket.js';
 
 interface Group {
   host_name: string; restaurant: { name: string; cuisine: string }; total: number;
@@ -37,16 +39,18 @@ export function GroupPage({ code }: { code: string }) {
         <ul className="dishes">
           {group.dishes.map((d) => (
             <li key={d.dish_id}>
+              <span className="pot"><Food picture={pictureOf(d.name, d.spice_level)} /></span>
               <div>
                 <strong>{d.name}</strong>
-                <small>₹{d.price}{d.spice_level > 0 && ` · spice ${d.spice_level}/5`}{d.allergens.length > 0 && ` · contains ${d.allergens.join(', ').replace(/_/g, ' ')}`}</small>
+                <small>₹{d.price}{d.spice_level > 0 && `, spice ${d.spice_level}/5`}{d.allergens.length > 0 && `, contains ${d.allergens.join(', ').replace(/_/g, ' ')}`}</small>
               </div>
               <button onClick={() => add(d.dish_id, d.name)} aria-label={`Add ${d.name}`}>Add</button>
             </li>
           ))}
         </ul>
-        <section className="ticket" aria-label="Shared cart">
+        <section className="cart" aria-label="Shared cart">
           <h2>Shared cart</h2>
+          <Plate dishes={group.items.map((i) => ({ id: `${i.name}${i.added_by}`, name: i.name, quantity: i.quantity }))} />
           <ul>{group.items.map((i) => <li key={i.name + i.added_by}><span>{i.quantity} × {i.name}{i.added_by && <em> for {i.added_by}</em>}</span><span>₹{i.line_total}</span></li>)}</ul>
           <p className="total"><span>Total</span><span>₹{group.total}</span></p>
         </section>

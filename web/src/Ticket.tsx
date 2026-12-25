@@ -1,4 +1,5 @@
 import type { CartView, OrderView } from './api.js';
+import { Food, pictureOf } from './Thali.js';
 
 export const STATUS_TEXT: Record<OrderView['status'], string> = {
   PLACED: 'Order placed', ACCEPTED: 'The restaurant accepted your order', PREPARING: 'Your food is being prepared',
@@ -6,13 +7,29 @@ export const STATUS_TEXT: Record<OrderView['status'], string> = {
 };
 const STEPS = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
 
+/** The dishes in the cart, served on a plate. */
+export function Plate({ dishes }: { dishes: { id: string; name: string; quantity: number; spice?: number }[] }) {
+  const shown = dishes.slice(0, 6);
+  return (
+    <div className="plate" data-few={shown.length < 4} aria-hidden="true">
+      {shown.map((d, i) => {
+        const angle = (i / shown.length) * 2 * Math.PI - Math.PI / 2;
+        const out = shown.length === 1 ? 0 : shown.length < 4 ? 22 : 29;
+        return <span key={d.id} className="pot" style={{ left: `${50 + out * Math.cos(angle)}%`, top: `${50 + out * Math.sin(angle)}%` }}>
+          <Food picture={pictureOf(d.name, d.spice)} />{d.quantity > 1 && <b>{d.quantity}</b>}</span>;
+      })}
+    </div>
+  );
+}
+
 export function CartTicket({ cart, busy, onQuantity, onShare, onCheckout }: {
   cart?: CartView; busy: boolean; onQuantity: (id: string, n: number) => void; onShare: () => void; onCheckout: () => void;
 }) {
-  if (!cart?.restaurant) return <section className="ticket" aria-label="Cart"><h2>Your cart</h2><p>Empty for now. Tell Genie what you would like.</p></section>;
+  if (!cart?.restaurant) return <section className="cart" aria-label="Cart"><h2>Your plate is empty</h2><Plate dishes={[]} /><p>Dishes land here when Genie adds them.</p></section>;
   return (
-    <section className="ticket" aria-label="Cart">
+    <section className="cart" aria-label="Cart">
       <h2>{cart.restaurant.name}</h2>
+      <Plate dishes={cart.items.map((i) => ({ id: i.dish_id, name: i.name, quantity: i.quantity, spice: i.spice_level }))} />
       <ul>
         {cart.items.map((i) => (
           <li key={i.dish_id}>
@@ -39,8 +56,11 @@ export function OrderTracker({ order, onCancel }: { order: OrderView; onCancel: 
   return (
     <section className="tracker" aria-label="Current order">
       <h2>{STATUS_TEXT[order.status]}</h2>
-      <p>{order.restaurant_name} · ₹{order.total}</p>
-      {at >= 0 && <div className="steps" role="img" aria-label={`Step ${at + 1} of ${STEPS.length}`}>{STEPS.map((s, i) => <i key={s} data-done={i <= at} />)}</div>}
+      <p>{order.restaurant_name}, ₹{order.total}</p>
+      {at >= 0 && (
+        <div className="road" role="img" aria-label={`Step ${at + 1} of ${STEPS.length}`} style={{ '--at': `${(at / (STEPS.length - 1)) * 100}%` } as React.CSSProperties}>
+          <svg viewBox="0 0 46 40"><path d="M3 9h15v13H3z" fill="#ffb81c" /><path d="M9 30a8 8 0 0 1 16-2h6l-3-19h-5V6h8l4 22" fill="none" stroke="#fff" strokeWidth="4" strokeLinejoin="round" /><circle cx="12" cy="33" r="5" fill="#34130a" stroke="#fff" strokeWidth="3" /><circle cx="37" cy="33" r="5" fill="#34130a" stroke="#fff" strokeWidth="3" /></svg>
+        </div>)}
       {order.can_cancel && <button onClick={onCancel}>Cancel order</button>}
     </section>
   );

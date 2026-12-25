@@ -119,6 +119,7 @@ Refusals are tool errors with a stable code, such as `INVALID_INPUT`, `ALLERGEN_
 | G2 | "My usual" from past orders | Done |
 | G3 | Live tracking in chat (SSE) | Done |
 | Bonus | Hinglish, group orders by link, time-of-day suggestions | Done |
+| Bonus | A thali to order from | Done. Tap a bowl and slide your budget. Each bowl is something this user can really order, and its lid closes when the budget is below its cheapest dish |
 | Bonus | Voice in and out | Works on a real laptop and a real iPhone. On iPhones, Safari's own speech recognition stopped after one command, so the app records the voice and Gemini turns it into text. That needs a model key |
 
 ## Evals

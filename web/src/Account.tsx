@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, guest, type User } from './api.js';
+import { Food, Thali } from './Thali.js';
 
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const DIETS = [['veg', 'Vegetarian'], ['jain', 'Jain'], ['eggetarian', 'Eggetarian'], ['nonveg', 'Non-vegetarian']] as const;
@@ -11,6 +12,9 @@ const STARTERS = [
   { name: 'Jinesh', label: 'Jain', where: 'Mumbai, ₹600 budget', diet: 'jain', allergens: [], city: 'Mumbai', budget: 600 },
   { name: 'Rahul', label: 'Non-vegetarian, shellfish allergy', where: 'Chennai, no budget', diet: 'nonveg', allergens: ['shellfish'], city: 'Chennai', budget: null },
 ];
+
+const BOWLS = ([['spicy', 'Spicy', 'something spicy'], ['sweet', 'Sweet', 'something sweet'], ['mild', 'Mild', 'something mild'], ['dosa', 'Dosa', 'a dosa'],
+  ['biryani', 'Biryani', 'biryani'], ['street', 'Street food', 'street food']] as const).map(([key, label, ask]) => ({ key, label, ask, from: 0 }));
 
 function readProfile(form: FormData) {
   const text = (k: string) => String(form.get(k) ?? '').trim();
@@ -42,10 +46,11 @@ function ProfileFields({ user }: { user?: User }) {
   );
 }
 
-export function Welcome({ onUser }: { onUser: (u: User) => void }) {
+export function Welcome({ wish, onWish, onUser }: { wish?: string; onWish: (key: string) => void; onUser: (u: User) => void }) {
   const [mode, setMode] = useState<'guest' | 'signup' | 'login'>('guest');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const craving = BOWLS.find((b) => b.key === wish);
   const attempt = async (signIn: () => Promise<User>) => {
     setBusy(true);
     setError('');
@@ -74,9 +79,12 @@ export function Welcome({ onUser }: { onUser: (u: User) => void }) {
     <main className="welcome">
       <section>
         <p className="brand">Twiggy <b>Genie</b></p>
-        <h1>Say what you feel like eating.</h1>
-        <p className="example">“Something spicy under ₹300 in 30 minutes, no peanuts.”</p>
-        <p>Genie finds it, checks it against your diet and allergies, and shows you the order. Nothing is placed until you say yes.</p>
+        <h1>Aaj kya khaoge?</h1>
+        <p>Tap a bowl, or just say what you want to eat. Genie finds it, checks your diet and allergies, and orders only after you say yes.</p>
+        <Thali bowls={BOWLS} picked={wish} onPick={(key) => {
+          onWish(key);
+          if (innerWidth <= 860) document.querySelector('.card')?.scrollIntoView({ behavior: 'smooth' }); // the next step is below on a phone
+        }}><Food picture="north" /></Thali>
       </section>
       <form onSubmit={submit} className="card" key={mode}>
         <div className="tabs" role="group" aria-label="How to continue">
@@ -90,15 +98,18 @@ export function Welcome({ onUser }: { onUser: (u: User) => void }) {
           </>
         )}
         {mode === 'guest' && (
-          <fieldset className="starters" disabled={busy}><legend>Start in one tap as</legend>
+          <fieldset className="starters" disabled={busy}><legend>{craving ? `Who wants ${craving.ask}?` : 'Who is eating?'}</legend>
             {STARTERS.map(({ label, where, ...profile }) => (
-              <button type="button" key={label} onClick={() => attempt(() => enterAsGuest(profile))}><b>{label}</b><small>{where}</small></button>))}
-            <p className="fine">Or set your own profile:</p>
+              <button type="button" key={label} onClick={() => attempt(() => enterAsGuest(profile))}><i className={`mark ${profile.diet}`} /><b>{label}</b><small>{where}</small></button>))}
           </fieldset>
         )}
-        {mode !== 'login' && <ProfileFields />}
+        {mode === 'signup' && <ProfileFields />}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'One moment…' : mode === 'guest' ? 'Start ordering' : mode === 'signup' ? 'Create account' : 'Log in'}</button>
+        {mode === 'guest' ? (
+          <details className="own"><summary>Someone else? Set your own diet, allergies and city</summary>
+            <div><ProfileFields /><button className="primary" disabled={busy}>{busy ? 'One moment…' : 'Start ordering'}</button></div>
+          </details>
+        ) : <button className="primary" disabled={busy}>{busy ? 'One moment…' : mode === 'signup' ? 'Create account' : 'Log in'}</button>}
         {mode === 'guest' && <p className="fine">Guest sessions last a day and end when you close this tab.</p>}
       </form>
     </main>

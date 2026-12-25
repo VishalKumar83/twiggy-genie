@@ -4,14 +4,16 @@
   "private": true,
   "type": "module",
   "description": "The Genie web app. The server is in Python, in twiggy/.",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsc -p web && vite build web",
     "dev:web": "vite web"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
-    "@fontsource/dm-mono": "^5.3.1",
+    "@fontsource/mukta": "^5.3.1",
+    "@fontsource/yatra-one": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

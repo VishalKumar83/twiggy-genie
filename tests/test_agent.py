@@ -9,6 +9,7 @@ from twiggy.agent.language import effective_user, is_no, is_yes, stated_allergen
 from twiggy.cart import view_cart
 from twiggy.config import config
 from twiggy.orders import list_orders
+from twiggy.suggestions import bowls
 
 from .helpers import advance, new_user, pick
 
@@ -571,3 +572,24 @@ async def test_the_keyword_planner_takes_over_when_answers_keep_breaking_off(db,
     model.script = [{"content": "Let me", "ending": None}, {"content": "Let me see", "ending": None}]
     text, stats = await talk(db, user, "masala dosa", "llm")
     assert stats.fell_back and text.startswith("Here's your order") and "Let me" not in text
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500},
+        {"diet": "jain", "city": "Mumbai", "budget": 600},
+        {"diet": "nonveg", "allergens": ["shellfish"], "city": "Chennai"},
+        {"diet": "veg", "city": "Delhi"},
+        {"diet": "eggetarian", "allergens": ["dairy"], "city": "Pune"},
+        {"diet": "nonveg", "city": "Hyderabad", "budget": 200},
+    ],
+)
+async def test_every_open_bowl_of_the_thali_leads_to_an_order(db, profile):
+    found = await bowls(db, await new_user(db, **profile))
+    assert len(found) >= 3
+    for bowl in found:
+        # Its lowest price is the hardest case: one rupee less and the page closes the lid.
+        user = await new_user(db, **profile)
+        text, _ = await talk(db, user, f"{bowl['ask']} under ₹{bowl['from']}")
+        assert text.startswith("Here's your order") and (await view_cart(db, user))["total"] <= bowl["from"], bowl
