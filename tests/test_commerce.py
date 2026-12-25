@@ -171,6 +171,15 @@ async def test_ordering_needs_a_valid_unused_unexpired_confirmation_of_the_same_
     assert await code_of(place_order(db, late_user, late_id)) == "CONFIRMATION_EXPIRED"
 
 
+async def test_moving_to_another_city_does_not_keep_the_old_address(db):
+    user = await new_user(db)
+    # The profile form sends every field back, including the address nobody touched.
+    moved = await update_profile(db, user, ProfileInput(city="Mumbai", address=user.address))
+    assert (moved.city, moved.address) == ("Mumbai", "City Centre, Mumbai")
+    home = await update_profile(db, moved, ProfileInput(city="Pune", address="7 FC Road"))
+    assert home.address == "7 FC Road"
+
+
 async def test_a_confirmation_is_useless_once_the_cart_or_address_changes(db):
     user, confirmation_id = await ready_to_order(db)
     await add_to_cart(db, user, "D0001")

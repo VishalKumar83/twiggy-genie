@@ -72,6 +72,12 @@ def _diet(value: str) -> str:
     return _DIET_ALIASES[value.strip().lower()]
 
 
+def other_city(text: str, city: str) -> str | None:
+    """A Twiggy city named in the text, other than the user's own."""
+    named = (_CITY_ALIASES[word] for word in _CITY_ALIASES if re.search(rf"\b{word}\b", text.lower()))
+    return next((name for name in named if name != city), None)
+
+
 def _city(value: str) -> str:
     if value.strip().lower() not in _CITY_ALIASES:
         raise ValueError(f"must be one of {', '.join(CITIES)}")

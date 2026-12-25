@@ -11,7 +11,7 @@ from mcp.client import Client
 from ..config import clock, config
 from ..db import Db
 from ..mcp_server import create_mcp_server
-from ..profile import User
+from ..profile import CITIES, User
 from ..suggestions import INDIA
 from . import llm, rules
 from .language import effective_user, is_no, is_yes, stated_allergens, stated_diet
@@ -81,6 +81,7 @@ async def reset_chat(db: Db, user: User) -> None:
 
 def _system_prompt(user: User) -> str:
     return f"""You are Genie, Twiggy's food ordering assistant. It is {clock.now().astimezone(INDIA):%A, %I:%M %p} in India.
+You can only order in the customer's own city. For another city (Twiggy serves {", ".join(CITIES)}), tell them to tap their name at the top and change their city.
 Customer: city {user.city}; diet {user.diet}; allergens {", ".join(user.allergens) or "none"}; budget {f"₹{user.budget}" if user.budget else "not set"}.
 
 How to work:

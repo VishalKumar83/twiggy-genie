@@ -7,6 +7,7 @@ from math import inf
 
 from ..cart import MAX_QUANTITY
 from ..catalog import Restaurant, catalog
+from ..profile import other_city
 from .language import is_yes, without_allergy_words
 
 NUMBERS = {
@@ -142,6 +143,12 @@ class Planner:
             if await self.add(option["dish_id"], option["quantity"], replace_cart=True):
                 await self.preview()
             return
+
+        if city := other_city(self.text, self.user.city):
+            return self.say(
+                f"I'm ordering for you in {self.user.city}. To order in {city}, tap your name at the top and change "
+                "your city."
+            )
 
         viewed = await self.call("view_cart")
         self.cart = viewed.data if viewed.ok and viewed.data["items"] else None

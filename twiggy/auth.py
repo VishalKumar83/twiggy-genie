@@ -127,6 +127,8 @@ async def update_profile(db: Db, user: User, changes: ProfileInput) -> User:
         new["budget"] = changes.budget  # an explicit null removes the budget
     if new.get("city", user.city) != user.city:
         lat, lng = CITIES[new["city"]]
+        if new.get("address") == user.address:
+            del new["address"]  # a form that sends every field back: the old city's address is no use in the new city
         new = {"address": f"City Centre, {new['city']}", "lat": lat, "lng": lng} | new
     u = User(**(vars(user) | new))
     row = await db.one(

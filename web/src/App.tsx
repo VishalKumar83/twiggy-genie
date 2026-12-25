@@ -150,7 +150,7 @@ function Genie({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
         <nav>
           {log.length > 0 && <button className="quiet" onClick={clear}>New chat</button>}
           <button className="quiet" aria-pressed={voice.speaks} onClick={voice.toggleSpeech}>{voice.speaks ? 'Voice on' : 'Voice off'}</button>
-          <button className="quiet" onClick={() => setEditing(true)}>{user.name} · {user.diet}</button>
+          <button className="quiet" onClick={() => setEditing(true)}>{user.name} · {user.diet} · {user.city}</button>
         </nav>
       </header>
       <main className="chat">
