@@ -1,10 +1,14 @@
 import asyncio
 import json
+import math
+import random
 import re
+from collections import Counter
 from dataclasses import replace
 
 import pytest
 
+from evals.traps import DISHES, RESTAURANTS
 from twiggy.auth import update_profile
 from twiggy.cart import add_to_cart, view_cart
 from twiggy.catalog import SearchFilters, catalog, get_menu, search_restaurants, travel_minutes
@@ -68,10 +72,13 @@ async def test_one_word_of_a_restaurant_name_is_not_a_dish(db):
 
 async def test_suggestions_are_only_things_the_user_can_order(db):
     for city, has_desserts in [("Mumbai", False), ("Pune", True)]:
-        prompts = (await suggestions(db, await new_user(db, city=city, diet="jain")))["prompts"]
-        assert len(prompts) == 3
-        if not has_desserts:
-            assert not any("meetha" in p or "dessert" in p for p in prompts)
+        user = await new_user(db, city=city, diet="jain")
+        for _ in range(8):  # every part of the day
+            advance(3 * 3600)
+            prompts = (await suggestions(db, user))["prompts"]
+            assert len(prompts) == 3
+            if not has_desserts:
+                assert not any("meetha" in p or "dessert" in p for p in prompts)
 
 
 async def test_restaurant_descriptions_are_never_returned(db):
@@ -229,3 +236,74 @@ async def test_an_order_moves_through_its_lifecycle_and_can_be_cancelled_only_ea
     assert (await cancel_order(db, early_user, order_id))["status"] == "CANCELLED"
     advance(300)
     assert (await track_order(db, early_user, order_id))["status"] == "CANCELLED"
+
+
+# ---------- Search, compared with the dataset files by separate code ----------
+
+CENTRES = {
+    "Bengaluru": (12.9716, 77.5946), "Mumbai": (19.076, 72.8777), "Delhi": (28.6139, 77.209),
+    "Hyderabad": (17.385, 78.4867), "Chennai": (13.0827, 80.2707), "Pune": (18.5204, 73.8567),
+}  # fmt: skip
+
+
+def expected_counts(city, diet, allergens, f) -> dict:
+    """How many dishes each restaurant should return, worked out from the JSON files alone."""
+    (lat, lng), counts = CENTRES[city], Counter()
+    for d in DISHES.values():
+        r = RESTAURANTS[d["restaurant_id"]]
+        a, b = math.radians(r["lat"] - lat), math.radians(r["lng"] - lng)
+        half = (
+            math.sin(a / 2) ** 2 + math.cos(math.radians(lat)) * math.cos(math.radians(r["lat"])) * math.sin(b / 2) ** 2
+        )
+        eta = d["prep_minutes"] + math.ceil(2 * 6371 * math.asin(math.sqrt(half)) * 1.3 / 25 * 60)
+        veg = d["veg_type"] == "veg"
+        eats = {"nonveg": True, "eggetarian": d["veg_type"] != "nonveg", "veg": veg, "jain": veg and d["jain_friendly"]}
+        counts[r["id"]] += (
+            r["city"] == city
+            and (r["is_open"] or f.get("include_closed", False))
+            and r["cuisine"] == f.get("cuisine", r["cuisine"])
+            and r["rating"] >= f.get("min_rating", 0)
+            and d["price"] <= f.get("max_price", 10**6)
+            and eta <= f.get("max_eta_minutes", 10**6)
+            and f.get("min_spice", 0) <= d["spice_level"] <= f.get("max_spice", 5)
+            and eats[diet]
+            and not set(allergens) & set(d["allergens"])
+        )
+    return {k: v for k, v in counts.items() if v}
+
+
+async def test_100_random_searches_agree_with_the_dataset(db):
+    dice, found = random.Random(7), 0
+    choices = {
+        "max_price": [120, 200, 350], "max_eta_minutes": [25, 40, 60], "min_spice": [2, 3, 4], "max_spice": [1, 2, 4],
+        "min_rating": [3.5, 4, 4.3], "include_closed": [True], "cuisine": ["Chinese", "Biryani", "Desserts", "Seafood"],
+    }  # fmt: skip
+    for _ in range(100):
+        city, diet = dice.choice(list(CENTRES)), dice.choice(["nonveg", "eggetarian", "veg", "jain"])
+        allergens = dice.sample(
+            ["peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "shellfish"], dice.randint(0, 2)
+        )
+        filters = {name: dice.choice(values) for name, values in choices.items() if dice.random() < 0.3}
+        user = await new_user(db, city=city, diet=diet, allergens=allergens)
+        result = await search_restaurants(db, user, SearchFilters(limit=50, **filters))
+        got = {r["restaurant_id"]: r["matching_dish_count"] for r in result["restaurants"]}
+        assert got == expected_counts(city, diet, allergens, filters), (city, diet, allergens, filters)
+        found += bool(got)
+    assert found > 50
+
+
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        (["Peanut allergy"], ["peanut"]),
+        (["cashew nuts", "Tree nuts"], ["tree_nut"]),
+        (["nut allergy"], ["peanut", "tree_nut"]),
+        (["peanuts, dairy and sesame"], ["dairy", "peanut", "sesame"]),
+        (["lactose intolerant"], ["dairy"]),
+        (["seafood"], ["fish", "shellfish"]),
+        (["none", " "], []),
+    ],
+)
+def test_allergies_are_understood_in_everyday_words(words, expected):
+    """Found by testing: "Peanut allergy" was saved as an allergen no dish has, so nothing was blocked."""
+    assert normalise_allergens(words) == expected

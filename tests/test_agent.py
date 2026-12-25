@@ -112,6 +112,11 @@ def test_allergies_and_diet_said_in_chat():
         ("allergies: peanuts, dairy", ["dairy", "peanut"]),
         ("allergic to all nuts", ["peanut", "tree_nut"]),
         ("kaju badam nahi", ["tree_nut"]),
+        ("I am allergic to seafood", ["fish", "shellfish"]),
+        ("allergic to butter", ["dairy"]),
+        ("no butter please", []),  # a taste, not an allergy
+        ("allergic to sesame and mustard", ["mustard", "sesame"]),  # no labels, but the user is told so
+        ("allergic to peanuts and want a biryani", ["peanut"]),
         ("badam milk please", []),  # asking for a dish, not avoiding it
     ],
 )
@@ -638,3 +643,37 @@ async def test_the_keyword_planner_understands_which_kind_of_food_was_offered(db
         assert "Shall I place it" in text
     else:
         assert text.startswith("Which dish would you like? Tell me") and not cart["items"]
+
+
+async def test_the_preview_admits_when_the_menu_has_no_label_for_an_allergy(db):
+    user = await new_user(db, diet="veg")
+    text, _ = await talk(db, user, "I am allergic to sesame, order one masala dosa")
+    assert "no label for sesame" in text and "Shall I place it" in text
+
+
+async def test_the_planner_keeps_the_number_of_people_and_the_price_after_not_this(db, model):
+    """Found in a long chat: Gemini went down and the planner offered one dish at ₹409 to two people with ₹300."""
+    user = await new_user(db, diet="veg", city="Delhi")
+    dish = await pick(db, lambda d: d.name.startswith("Vada Pav") and d.price <= 150, city="Delhi")
+    model.script = [
+        tool_turn(("add_to_cart", {"dish_id": dish.id, "quantity": 2})),
+        tool_turn(("preview_order", {"note": ""})),
+        *[503 for _ in config.llm.models],
+    ]
+    await talk(db, user, "kuch teekha khila do 300 ke andar do logon ke liye", "llm")
+    _, stats = await talk(db, user, "ye nahi, bhel puri", "llm")
+    cart = await view_cart(db, user)
+    assert stats.fell_back and cart["items"][0]["dish_id"] != dish.id
+    assert cart["items"][0]["quantity"] == 2 and cart["total"] <= 300
+
+
+async def test_what_genie_left_out_is_said_above_the_preview(db, model):
+    user = await new_user(db)
+    model.script = [
+        tool_turn(("add_to_cart", {"dish_id": "D0001"})),
+        tool_turn(("preview_order", {"note": "They have no cold drinks."})),
+    ]
+    text, _ = await talk(db, user, "a dosa and something cold", "llm")
+    assert text.startswith("They have no cold drinks.\n\nHere's your order")
+    offered = {t["function"]["name"]: t["function"]["parameters"] for t in model.requests[0]["tools"]}
+    assert offered["preview_order"]["required"] == ["note"]

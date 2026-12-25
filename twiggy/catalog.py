@@ -13,7 +13,7 @@ from .config import clock
 from .db import Db
 from .errors import AppError
 from .guardrails import violations
-from .profile import User, normalise_allergens
+from .profile import User, normalise_allergens, unlabelled
 
 
 @dataclass
@@ -200,6 +200,8 @@ async def search_restaurants(db: Db, user: User, f: SearchFilters) -> dict:
         notes.append(
             f"{hidden['diet']} otherwise matching dishes were hidden because they do not fit the user's {user.diet} diet."
         )
+    if unknown := unlabelled(normalise_allergens([*user.allergens, *extra])):
+        notes.append(f"No dish is labelled for {unknown}, so only dish names were checked. Tell the user.")
     if f.max_price is None and user.budget:
         notes.append(f"The user's default budget of ₹{user.budget} was applied as the price limit.")
     if not results:

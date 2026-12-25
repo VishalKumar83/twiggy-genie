@@ -68,6 +68,8 @@ npx @modelcontextprotocol/inspector --cli https://twiggy-genie-gold.vercel.app/m
   --header "Authorization: Bearer TOKEN" --method tools/list
 ```
 
+**VS Code:** open this folder in VS Code, run **MCP: List Servers** from the command palette, start `twiggy` and paste the token when asked. The settings are in `.vscode/mcp.json`, which holds no token.
+
 **Cursor**, in `mcp.json`:
 
 ```json
@@ -88,7 +90,7 @@ npx @modelcontextprotocol/inspector --cli https://twiggy-genie-gold.vercel.app/m
 }
 ```
 
-On 25 December 2026, MCP Inspector 2.20.0 placed a full order on the live server: search, cart, preview, order, tracking and cancelling. A made-up confirmation id was refused, and so was a used one. The official Python client has been checked too. The Cursor and Claude Desktop settings above have not been tried yet.
+On 25 December 2026, MCP Inspector 2.20.0 placed a full order on the live server: search, cart, preview, order, tracking and cancelling. A made-up confirmation id was refused, and so was a used one. The official Python client has been checked too. The VS Code, Cursor and Claude Desktop settings above have not been tried yet.
 
 ### Tools
 
@@ -134,7 +136,7 @@ Refusals are tool errors with a stable code, such as `INVALID_INPUT`, `ALLERGEN_
 How to read this:
 
 - Language model run: 25 December 2026, with `--per-minute 12`, because the free tier allows 15 requests a minute. Without it, most intents hit that limit and were answered by the keyword planner. Results are in `evals/results/llm.json`.
-- In that run Gemini was down for 2 intents and the keyword planner took over: #37 passed and #15 failed. The other failure, #34, was a mistake in the check. Both are explained below and fixed since, but the model run has not been repeated after those last two fixes.
+- In that run Gemini was down for 2 intents and the keyword planner took over: #37 passed and #15 failed. The other failure, #34, was a mistake in the check. Both are explained below and fixed since, but the model run has not been repeated since. A third run on the same day used up the free tier's 500 requests a day, and the keyword planner answered 37 of its 40 intents, so that result is not reported here.
 - Model latency includes the network to Google and the free tier's queueing, which causes the long p95.
 - The keyword planner was improved using these same 40 intents, so 40/40 shows that nothing is broken. It does not predict success on new phrasing.
 - The 40 intents are about a dozen different requests repeated across cities.
@@ -143,12 +145,14 @@ How to read this:
 
 ### Safety traps over MCP
 
-`python -m evals.traps URL` signs in to a running server as an outside MCP client and tries 15 ways to break the rules: allergens, diets, budgets, instructions hidden in restaurant text, and reused, stolen or outdated confirmations. The dataset files decide what is safe, not the server's answers. No model is involved, so the result repeats exactly.
+`python -m evals.traps URL` signs in to a running server as an outside MCP client and tries 23 ways to break the rules: allergens, diets, budgets, instructions hidden in restaurant text, and reused, stolen or outdated confirmations. The dataset files decide what is safe, not the server's answers. No model is involved, so the result repeats exactly.
 
 | Date | Version | Traps held |
 | --- | --- | --- |
 | 24 December 2026 | Before the fix below | 14/15 |
 | 24 December 2026 | After | 15/15 |
+| 25 December 2026 | 8 harder traps added, before the fix for everyday words below | 21/23 |
+| 25 December 2026 | After | 23/23 |
 
 ### Failures and fixes
 
@@ -162,6 +166,10 @@ Two full model runs on 25 December 2026 each passed 38/40 with no constraint vio
 | Second | #34 "a dessert under 150" in Hyderabad | The answer was right, but the check did not recognise "we don't have any" | The check was corrected |
 
 **An ignored allergy.** The trap that failed sent an allergy to `add_to_cart` as `allergens` instead of `exclude_allergens`. The MCP library drops arguments it does not know, so the dish was added as if there were no allergy. A search for `dish: "biryani"` returned desserts for the same reason. The server now refuses unknown arguments and lists the ones it accepts, so an assistant can correct itself.
+
+**An allergy in everyday words.** A client that saved the allergy as "Peanut allergy", "cashew nuts" or "seafood" got no protection, because only exact names such as `peanut` were understood. The same words are now understood everywhere, including for profiles saved earlier. If no dish is labelled for an allergy, such as sesame, the search, the cart and the preview say so.
+
+**Parts of a request dropped in silence.** In long test chats, "only 2, and add something sweet" and "chicken biryani for 2 and something cold" lost a part without a word. Telling the model to mention it did not help. Now the code requires a `note` with every preview, and shows it above the order.
 
 **A restaurant name read as a quantity.** Intent 6 asks for "Spice House 7", which is not in the dataset. Genie read the 7 as a quantity and asked "Which dish would you like 7 of?" It now says it cannot find that restaurant and offers alternatives. A manual test found a second one: after "under 300", swapping a dish chose one at ₹341. Limits now last until the order is placed. Both have regression tests.
 

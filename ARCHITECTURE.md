@@ -100,7 +100,7 @@ FastAPI checks request shapes from type hints and serves streams natively. The o
 - ETA is the longest preparation time in the cart plus travel: straight-line distance × 1.3 at 25 km/h. Addresses are not geocoded. The city centre is used unless `lat` and `lng` are given.
 - Delivery is free, so the total is the sum of the items. A limit such as "under ₹300" can be compared with it directly.
 - The profile budget is the default price filter and a warning, not a block.
-- Allergens outside the seven the dataset labels, such as fish, are matched only against dish names.
+- Allergens outside the seven the dataset labels, such as fish, are matched only against dish names. Search notes, cart warnings and the order preview say so, so nobody trusts a check that did not happen.
 
 ## Trade-offs and limits
 

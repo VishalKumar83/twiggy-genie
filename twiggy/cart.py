@@ -9,7 +9,7 @@ from .config import clock, config
 from .db import Db, Queries
 from .errors import AppError
 from .guardrails import violations
-from .profile import User, normalise_allergens
+from .profile import User, normalise_allergens, unlabelled
 
 MAX_QUANTITY = 20
 
@@ -78,6 +78,8 @@ async def view_cart(q: Queries, user: User) -> dict:
         )
     if total > config.high_value_limit:
         warnings.append(f"The total is above ₹{config.high_value_limit}, so the user must confirm twice.")
+    if items and (unknown := unlabelled(normalise_allergens(user.allergens))):
+        warnings.append(f"No dish is labelled for {unknown}, so only dish names were checked. Tell the user.")
     return {
         "items": [
             {

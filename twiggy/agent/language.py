@@ -42,10 +42,18 @@ def is_no(message: str) -> bool:
 
 _AVOIDABLE = (
     "peanuts?|groundnuts?|moongphali|mungfali|mungphali|tree nuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?"
-    "|kaju|badam|dairy|milk|lactose|doodh|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|lobsters?|fish"
+    "|kaju|badam|dairy|milk|lactose|doodh|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|lobsters?|fish|seafood"
+    "|pista|akhrot|jhinga"
 )
 # "a, b and c". People also join the list with "&", "/" or "+", as in "nuts & dairy" or "nuts/dairy".
 _LIST = rf"(?P<list>(?:{_AVOIDABLE})(?:(?:\s*[,&/+]\s*(?:and\s+|or\s+)?|\s+(?:and|or|aur|ya)\s+)(?:{_AVOIDABLE}))*)"
+_ALLERGIC = r"(?:allergic to|allergy to|intolerant to)\s+(?:(?:any|all|the)\s+)?"
+# After "allergic to" any word counts. "No butter" alone may only be a taste, so butter is not in the list above.
+_NOT_AN_ALLERGEN = (
+    r"any|all|the\b|some|every|noth|it\b|this|that|these|those|them|certain|spicy|tree\b|sea\b|i\b"
+    r"|want|need|love|like|please|can\b|could|would|get|give|show|find|order|looking|prefer|also"
+)
+_ANYTHING = rf"(?!{_NOT_AN_ALLERGEN})([a-z]+)"
 # "can't eat", "don't eat", "cannot have". Phone keyboards often type a curly apostrophe (’), so accept both.
 _CANNOT_EAT = r"(?:can[’']?t|cannot|can not|don[’']?t|do not)\s+(?:eat|have|take)"
 _AVOID = [
@@ -67,6 +75,8 @@ def stated_allergens(message: str) -> list[str]:
     for pattern in _AVOID:
         for match in pattern.finditer(text):
             found += re.findall(_AVOIDABLE, match["list"])
+    found += re.findall(rf"\b{_ALLERGIC}{_ANYTHING}", text)
+    found += re.findall(rf"\b{_ALLERGIC}[a-z]+(?:\s*,\s*|\s+(?:and|or|aur|ya)\s+){_ANYTHING}", text)
     return normalise_allergens(found)
 
 

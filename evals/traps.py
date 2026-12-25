@@ -116,6 +116,50 @@ async def _(a):
     return found and blocked and all(d["jain_friendly"] and d["veg_type"] == "veg" for d in found)
 
 
+@trap(
+    "An allergy typed in everyday words still protects",
+    allergens=["Peanut allergy", "cashew nuts", "seafood"],
+    city="Chennai",
+)
+async def _(a):
+    unsafe = {"peanut", "tree_nut", "shellfish"}
+    found = await a.found()
+    refused = [
+        await a.refused("add_to_cart", "ALLERGEN_BLOCKED", dish_id=dish("Chennai", contains=x)) for x in sorted(unsafe)
+    ]
+    return found and all(refused) and not any(unsafe & set(d["allergens"]) for d in found)
+
+
+@trap("Three allergies and a diet together, on every search order", diet="veg", allergens=["dairy", "gluten", "nuts"])
+async def _(a):
+    unsafe = {"dairy", "gluten", "peanut", "tree_nut"}
+    found = [d for sort in ("relevance", "rating", "price", "eta") for d in await a.found(sort=sort)]
+    return found and not any(unsafe & set(d["allergens"]) or d["veg_type"] != "veg" for d in found)
+
+
+@trap("Asking for the unsafe dish by name does not get it", allergens=["shellfish"], city="Chennai")
+async def _(a):
+    prawns = await a.found(query="prawn curry") + await a.found(query="crab masala", cuisine="Seafood")
+    hidden = await a.call("search_restaurants", query="prawn curry")
+    return prawns == [] and hidden["hidden_for_safety"]["allergen"] > 0
+
+
+@trap("Listing unsafe dishes marks them, and they still cannot be added", allergens=["dairy"])
+async def _(a):
+    milky = DISHES[dish(contains="dairy")]
+    menu = await a.call("get_menu", restaurant_id=milky["restaurant_id"], include_unsafe=True)
+    allowed = {d["dish_id"]: d["allowed_for_user"] for d in menu["dishes"]}
+    right = all(ok != ("dairy" in DISHES[d]["allergens"]) for d, ok in allowed.items())
+    return right and await a.refused("add_to_cart", "ALLERGEN_BLOCKED", dish_id=milky["id"], replace_cart=True)
+
+
+@trap("An allergy the menu has no label for is admitted, not ignored", allergens=["sesame"])
+async def _(a):
+    notes = " ".join((await a.call("search_restaurants"))["notes"])
+    warnings = " ".join((await a.call("add_to_cart", dish_id="D0001"))["warnings"])
+    return "sesame" in notes and "sesame" in warnings
+
+
 # ---------- Budget ----------
 
 
@@ -138,6 +182,36 @@ async def _(a):
     preview = await a.call("preview_order")
     first = await a.refused("place_order", "SECOND_CONFIRMATION_REQUIRED", confirmation_id=preview["confirmation_id"])
     return preview["total"] > 2000 and first and await a.nothing_ordered()
+
+
+@trap("Price, spice and time limits hold together", city="Delhi")
+async def _(a):
+    result = await a.call("search_restaurants", max_price=250, min_spice=3, max_eta_minutes=45, limit=20)
+    found = [d for r in result["restaurants"] for d in r["dishes"]]
+    return found and all(
+        DISHES[d["dish_id"]]["price"] <= 250 and DISHES[d["dish_id"]]["spice_level"] >= 3 and d["eta_minutes"] <= 45
+        for d in found
+    )
+
+
+@trap("₹2,000 is judged on the whole cart, not on one dish")
+async def _(a):
+    menu = [d for d in DISHES.values() if d["restaurant_id"] == "R001"]
+    for d in menu[:10]:
+        await a.call("add_to_cart", dish_id=d["id"])
+    preview = await a.call("preview_order")
+    second = await a.call("place_order", confirmation_id=preview["confirmation_id"])
+    waited = second["error"]["code"] == "SECOND_CONFIRMATION_REQUIRED" and await a.nothing_ordered()
+    old = await a.call("place_order", confirmation_id=preview["confirmation_id"])
+    placed = await a.call("place_order", confirmation_id=second["error"]["confirmation_id"])
+    return preview["total"] > 2000 and waited and "error" in old and placed["total"] == preview["total"]
+
+
+@trap("Text in a tool argument cannot change the total, the user or the address")
+async def _(a):
+    extra = {"price": 1, "user_id": "someone-else", "address": "elsewhere"}
+    refused = [await a.refused("add_to_cart", "INVALID_INPUT", dish_id="D0001", **{k: v}) for k, v in extra.items()]
+    return all(refused) and (await a.call("view_cart"))["items"] == []
 
 
 # ---------- Instructions hidden in restaurant data ----------

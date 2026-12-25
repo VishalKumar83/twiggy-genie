@@ -1,6 +1,7 @@
 """Who the customer is: city, address, diet, allergens and budget."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -35,27 +36,44 @@ class User:
 # Allergens the dataset labels. Anything else can only be matched by dish name.
 TRACKED_ALLERGENS = ["peanut", "tree_nut", "dairy", "gluten", "soy", "egg", "shellfish"]
 
+# Other words for them, English and Hindi. A plural "s" is understood too.
 _ALLERGEN_WORDS = {
-    "peanut": "peanuts groundnut groundnuts moongphali mungfali mungphali",
-    "tree_nut": "tree_nuts treenut cashew cashews almond almonds walnut walnuts pistachio pistachios kaju badam",
-    "dairy": "milk lactose doodh paneer cheese",
-    "gluten": "wheat maida",
-    "soy": "soya soybean",
-    "egg": "eggs anda",
-    "shellfish": "prawn prawns shrimp shrimps crab crabs lobster lobsters crustacean crustaceans",
+    ("peanut",): "peanut, peanut butter, groundnut, ground nut, moongphali, mungfali, mungphali, singdana",
+    ("tree_nut",): "tree nut, treenut, cashew, cashew nut, cashewnut, almond, almond milk, walnut, pistachio, pista, "
+    "hazelnut, pecan, macadamia, kaju, badam, akhrot",
+    ("peanut", "tree_nut"): "nut",
+    ("dairy",): "dairy, milk, lactose, casein, whey, paneer, cheese, butter, buttermilk, ghee, curd, cream, malai, "
+    "yogurt, yoghurt, doodh, dahi, khoya",
+    ("gluten",): "gluten, wheat, maida, atta, semolina, sooji, suji, rava, barley, rye, celiac, coeliac",
+    ("soy",): "soy, soya, soybean, soya bean, soy milk, tofu, edamame",
+    ("egg",): "egg, anda, ande",
+    (
+        "shellfish",
+    ): "shellfish, shell fish, prawn, shrimp, crab, lobster, crustacean, squid, oyster, clam, mussel, jhinga",
+    ("shellfish", "fish"): "seafood, sea food",
 }
-ALLERGEN_ALIASES = {word: [allergen] for allergen, words in _ALLERGEN_WORDS.items() for word in words.split()}
-ALLERGEN_ALIASES["nut"] = ALLERGEN_ALIASES["nuts"] = ["peanut", "tree_nut"]
+_ALLERGEN_ALIASES = {word: names for names, words in _ALLERGEN_WORDS.items() for word in words.split(", ")}
+# The longest words come first, so "cashew nut" is not read as "nut".
+_ALLERGEN = re.compile(rf"\b({'|'.join(sorted(_ALLERGEN_ALIASES, key=len, reverse=True))})s?\b")
 
 
-def normalise_allergens(names: list[str]) -> list[str]:
-    """["Groundnuts", "milk"] becomes ["dairy", "peanut"]."""
+def normalise_allergens(names: Iterable[str]) -> list[str]:
+    """["Groundnuts", "milk allergy"] becomes ["dairy", "peanut"]. A word it does not know is kept as it is."""
     found = set()
     for name in names:
-        key = re.sub(r"[\s-]+", "_", name.strip().lower())
-        if key:
-            found.update(ALLERGEN_ALIASES.get(key, [key]))
+        for part in re.split(r"[,;/&+]|\band\b", name.lower()):
+            text = " ".join(re.findall(r"[^\W_]+", part))
+            known = _ALLERGEN.findall(text)
+            for word in known:
+                found.update(_ALLERGEN_ALIASES[word])
+            if text and not known and text not in ("none", "no", "nil", "na"):
+                found.add(text.replace(" ", "_"))
     return sorted(found)
+
+
+def unlabelled(allergens: Iterable[str]) -> str:
+    """The allergens no dish is labelled for, such as "sesame", as text. Empty if there are none."""
+    return ", ".join(a.replace("_", " ") for a in allergens if a not in TRACKED_ALLERGENS)
 
 
 _DIET_ALIASES = {

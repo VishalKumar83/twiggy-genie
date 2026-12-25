@@ -55,7 +55,9 @@ def bearer_token(request: Request) -> str | None:
 
 
 def read_token(request: Request) -> str | None:
-    return bearer_token(request) or request.cookies.get(COOKIE)
+    if "authorization" in request.headers:
+        return bearer_token(request)  # never fall back to someone else's cookie because the header was wrong
+    return request.cookies.get(COOKIE)
 
 
 Database = Annotated[Db, Depends(get_db)]

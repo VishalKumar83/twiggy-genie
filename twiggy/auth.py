@@ -8,6 +8,8 @@ from dataclasses import fields
 from datetime import timedelta
 from uuid import uuid4
 
+import asyncpg
+
 from .config import clock
 from .db import Db, Queries
 from .errors import AppError
@@ -78,11 +80,12 @@ async def _issue_token(q: Queries, user_id: str, kind: str, days: int) -> str:
 async def sign_up(db: Db, email: str, password: str, profile: ProfileInput) -> tuple[User, str]:
     # Hashing is slow on purpose, so it runs in a thread to keep other requests moving.
     password_hash = await asyncio.to_thread(hash_password, password)
-    async with db.transaction() as q:
-        if await q.one("SELECT 1 FROM users WHERE email=$1", email):
-            raise AppError("EMAIL_TAKEN", "An account with this email already exists.", 409)
-        user = await _insert_user(q, profile, email, password_hash)
-        return user, await _issue_token(q, user.id, "session", days=7)
+    try:
+        async with db.transaction() as q:
+            user = await _insert_user(q, profile, email, password_hash)
+            return user, await _issue_token(q, user.id, "session", days=7)
+    except asyncpg.UniqueViolationError:  # the database decides, so two sign-ups at the same moment are safe
+        raise AppError("EMAIL_TAKEN", "An account with this email already exists.", 409) from None
 
 
 async def log_in(db: Db, email: str, password: str) -> tuple[User, str]:

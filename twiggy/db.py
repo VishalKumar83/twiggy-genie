@@ -8,7 +8,11 @@ from contextlib import asynccontextmanager
 import asyncpg
 
 from .config import ROOT, config
+from .errors import AppError
 from .schema import SCHEMA
+
+# Raised for text Postgres cannot hold: a zero byte, or half of a character pair.
+UNSTORABLE = (asyncpg.CharacterNotInRepertoireError, asyncpg.UntranslatableCharacterError)
 
 
 class Queries:
@@ -18,7 +22,12 @@ class Queries:
         self._runner = runner
 
     async def query(self, sql: str, *params) -> list[dict]:
-        return [dict(row) for row in await self._runner.fetch(sql, *params)]
+        try:
+            return [dict(row) for row in await self._runner.fetch(sql, *params)]
+        except asyncpg.DataError as error:
+            if not isinstance(error, UNSTORABLE) and not isinstance(error.__cause__, UnicodeEncodeError):
+                raise
+            raise AppError("INVALID_INPUT", "The text contains characters that cannot be stored.") from error
 
     async def one(self, sql: str, *params) -> dict | None:
         rows = await self.query(sql, *params)

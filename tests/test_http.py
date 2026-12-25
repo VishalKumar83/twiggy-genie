@@ -1,5 +1,6 @@
 """Tests over real HTTP, including an official MCP client."""
 
+import asyncio
 import json
 import re
 from contextlib import asynccontextmanager
@@ -66,6 +67,42 @@ async def test_sign_up_log_in_update_and_log_out(http, base_url):
     assert cleared.json()["user"]["budget"] is None
     await http.post("/api/auth/logout", headers=headers)
     assert (await http.get("/api/me", headers=headers)).status_code == 401
+
+
+async def test_a_wrong_login_header_is_refused_even_with_a_good_cookie(http):
+    await http.post("/api/auth/signup", json={"email": "cookie@example.com", "password": "correct horse"})
+    assert (await http.get("/api/me")).status_code == 200  # the cookie alone works
+    for header in ("Bearer wrong", "Bearer two words", "Basic abc"):
+        assert (await http.get("/api/me", headers={"Authorization": header})).status_code == 401
+
+
+async def test_one_email_makes_one_account_even_when_sent_five_times_at_once(http):
+    body = {"email": "race@example.com", "password": "correct horse"}
+    replies = await asyncio.gather(*(http.post("/api/auth/signup", json=body) for _ in range(5)))
+    assert sorted(r.status_code for r in replies) == [201, 409, 409, 409, 409]
+
+
+async def test_another_users_order_and_confirmation_are_out_of_reach(http):
+    owner, other = await eval_token(http), await eval_token(http)
+    await http.post("/api/cart/items", json={"dish_id": "D0001"}, headers=owner)
+    confirmation = {
+        "confirmation_id": (await http.post("/api/orders/preview", headers=owner)).json()["confirmation_id"]
+    }
+    assert (await http.post("/api/orders", json=confirmation, headers=other)).status_code == 403
+    order = (await http.post("/api/orders", json=confirmation, headers=owner)).json()["order_id"]
+    for method, path in (("GET", ""), ("GET", "/stream"), ("POST", "/cancel")):
+        assert (await http.request(method, f"/api/orders/{order}{path}", headers=other)).status_code == 404
+
+
+@pytest.mark.parametrize("text", ["\\u0000", "\\ud800"])
+async def test_text_that_cannot_be_stored_is_refused_without_a_crash(http, text):
+    headers = await eval_token(http) | {"Content-Type": "application/json"}
+    for method, path, body in (
+        ("PATCH", "/api/me", '{"name": "a%s"}'),
+        ("POST", "/api/orders", '{"confirmation_id": "%s"}'),
+    ):
+        reply = await http.request(method, path, content=body % text, headers=headers)
+        assert (reply.status_code, reply.json()["error"]["code"]) == (400, "INVALID_INPUT")
 
 
 async def test_passwords_and_tokens_are_not_stored_in_the_clear(http, db):

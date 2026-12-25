@@ -1,0 +1,12 @@
+{
+  "inputs": [
+    { "type": "promptString", "id": "twiggy-token", "description": "Twiggy token (web app: your name, then Create token)", "password": true }
+  ],
+  "servers": {
+    "twiggy": {
+      "type": "http",
+      "url": "https://twiggy-genie-gold.vercel.app/mcp",
+      "headers": { "Authorization": "Bearer ${input:twiggy-token}" }
+    }
+  }
+}

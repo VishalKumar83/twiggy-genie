@@ -11,7 +11,7 @@ from mcp.client import Client
 from ..config import clock, config
 from ..db import Db
 from ..mcp_server import create_mcp_server
-from ..profile import CITIES, User
+from ..profile import CITIES, User, unlabelled
 from ..suggestions import INDIA
 from . import llm, rules
 from .language import effective_user, is_no, is_yes, stated_allergens, stated_diet
@@ -89,6 +89,8 @@ How to work:
 - If the request gives you nothing to search for ("something nice", or "make it two" with an empty cart), ask exactly one short question and call no tools.
 - "for two" means quantity 2. A limit such as "under 300" is for the whole order.
 - To change a quantity use add_to_cart with mode "set". To swap a dish, add the new one from the same restaurant and set the old one to 0.
+- When the customer swaps a dish, keep the quantity and the limits they gave earlier, unless they change them.
+- If a message asks for several things, do every part you can. If you cannot do a part, such as a drink we do not sell, a dish count that breaks their price limit or a promise about later, say so in the note of preview_order.
 - After any cart change the customer wants to order, call preview_order. The app then shows the preview and asks for a yes. You cannot place orders yourself, and must never say an order was placed.
 - If the customer wants to order, check out or confirm but no preview is waiting, call preview_order again. There is no order button in the app: the customer confirms only by replying "yes" to a preview.
 - If what they asked for breaks their diet or allergens, say so plainly and offer two or three safe alternatives. Do not add one without asking.
@@ -98,15 +100,36 @@ How to work:
 - Reply in the customer's language, including Hinglish. Keep it to one to three short sentences, without tables."""
 
 
-def _preview_text(p: dict) -> str:
+def _preview_text(user: User, p: dict) -> str:
     cart = p["cart"]
     items = "\n".join(f"• {i['quantity']} × {i['name']} — ₹{i['line_total']}" for i in cart["items"])
     budget = "\n⚠️ This is over your usual budget." if cart["over_budget"] else ""
+    if unknown := unlabelled(user.allergens):
+        budget += f"\n⚠️ Our menus have no label for {unknown}. Please check with the restaurant before you order."
     return (
         f"Here's your order from {cart['restaurant']['name']}:\n{items}\n"
         f"Total ₹{p['total']}, about {cart['eta_minutes']} min to {p['delivery_address']}.{budget}\n\n"
         'Shall I place it? Say "yes" to confirm.'
     )
+
+
+# The model must fill this in when it asks for a preview, so a part it left out is not dropped in silence.
+NOTE = {
+    "type": "object",
+    "properties": {
+        "note": {
+            "type": "string",
+            "description": "One short sentence to the customer, in their language, about any part of their last message "
+            "that this order does not do, such as an item not found or a quantity you changed. Empty if it does all of it.",
+        }
+    },
+    "required": ["note"],
+}
+
+
+def _note(arguments: str) -> str:
+    note = json.loads(arguments or "{}").get("note")
+    return note.strip()[:300] if isinstance(note, str) else ""
 
 
 def _summary(name: str, result: ToolResult) -> str:
@@ -196,7 +219,7 @@ class Turn:
     async def preview(self, intro: str = "") -> None:
         p = await self.call("preview_order")
         if p.ok:
-            self.say(intro + _preview_text(p.data))
+            self.say(intro + _preview_text(self.user, p.data))
         elif p.data["code"] == "CART_EMPTY":
             self.say("Your cart is empty. What would you like to order?")
         else:
@@ -244,6 +267,9 @@ class Turn:
             for t in listed
             if t.name != "place_order"
         ]
+        for t in tools:
+            if t["function"]["name"] == "preview_order":
+                t["function"]["parameters"] = NOTE
         allowed = {t["function"]["name"] for t in tools}
         system = {"role": "system", "content": _system_prompt(self.user)}
 
@@ -254,7 +280,7 @@ class Turn:
             self.state.messages.append(
                 {"role": "assistant", "content": answer.text or None, "tool_calls": answer.tool_calls}
             )
-            previewed = None
+            previewed, note = None, ""
             for c in answer.tool_calls:
                 name = c["function"]["name"]
                 result = await self._model_call(name, c["function"]["arguments"], allowed)
@@ -263,9 +289,11 @@ class Turn:
                     {"role": "tool", "tool_call_id": c["id"], "content": json.dumps(content, ensure_ascii=False)}
                 )
                 if result.ok and name == "preview_order":
-                    previewed = result.data
+                    previewed, note = result.data, _note(c["function"]["arguments"])
             if previewed and self.state.pending:
-                return self.say(("\n\n" if self.reply else "") + _preview_text(previewed))
+                if note and not self.reply:
+                    self.say(note)
+                return self.say(("\n\n" if self.reply else "") + _preview_text(self.user, previewed))
         self.say("I could not finish that. Could you tell me again, a little more simply?")
 
     async def whole_answer(self, messages: list[dict], tools: list[dict]) -> llm.Answer:
@@ -290,6 +318,8 @@ class Turn:
             args = None
         if not isinstance(args, dict):
             return ToolResult(False, {"code": "INVALID_INPUT", "message": "The arguments were not valid JSON."})
+        if name == "preview_order":
+            args.pop("note", None)  # for the customer, not for the tool
         return await self.call(name, **args)
 
     async def handle(self, message: str) -> None:
@@ -313,6 +343,7 @@ class Turn:
         else:
             try:
                 await self.ask_model()
+                state.limits |= rules.limits_in(message)
             except Exception as error:
                 log.error("Model unavailable: %s", error)
                 changed = any(ok and name in CHANGES_SOMETHING for name, ok in self.stats.tool_calls)

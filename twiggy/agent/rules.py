@@ -14,6 +14,7 @@ NUMBERS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
     "ek": 1, "teen": 3, "char": 4, "paanch": 5,
 }  # fmt: skip
+NOT_THIS = r"ye nahi|yeh nahi|not this|not that|not these|something else|kuch aur"
 POSITIONS = {
     "1": 0, "first": 0, "pehla": 0, "2": 1, "second": 1, "doosra": 1, "3": 2, "third": 2, "teesra": 2,
 }  # fmt: skip
@@ -89,6 +90,12 @@ def understand(message: str, vocabulary: set[str]) -> Request:
         mild=mild,
         spicy=spicy,
     )
+
+
+def limits_in(message: str) -> dict:
+    """The price and time limits a message gives, for the planner to respect if the model goes down later."""
+    ask = understand(message, set())
+    return _given({"price": ask.limit, "eta": ask.eta})
 
 
 def dish_words(words: list[str], vocabulary: set[str]) -> list[str]:
@@ -352,6 +359,10 @@ class Planner:
             await self.preview()
 
     async def order(self, ask: Request, place: Restaurant | None) -> None:
+        if self.cart and self.says(NOT_THIS):  # "not this, something with paneer": the same order otherwise
+            ask.quantity = ask.quantity or self.cart["items"][0]["quantity"]
+            ask.limit = ask.limit or self.state.limits.get("price")
+            ask.eta = ask.eta or self.state.limits.get("eta")
         quantity = ask.quantity or 1
         per_dish = ask.limit / quantity if ask.limit else None
         adding = bool(self.cart) and self.says("add|also|aur|bhi")

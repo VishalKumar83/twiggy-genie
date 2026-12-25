@@ -35,6 +35,9 @@ ANY_TIME = [
     ("Kuch meetha mangwa do", SearchFilters(cuisine="Desserts")),
     ("Kuch teekha 300 se kam", SearchFilters(min_spice=3, max_price=300)),
     ("something mild", SearchFilters(max_spice=1)),
+    ("something with paneer", SearchFilters(query="paneer")),
+    ("south indian food", SearchFilters(cuisine="South Indian")),
+    ("chinese food", SearchFilters(cuisine="Chinese")),
 ]
 
 
