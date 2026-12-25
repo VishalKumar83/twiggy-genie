@@ -186,9 +186,14 @@ class Turn:
         if name in ("place_order", "cancel_order"):
             self.emit({"type": "order", "order": data})
 
-    async def preview(self) -> None:
+    async def preview(self, intro: str = "") -> None:
         p = await self.call("preview_order")
-        self.say(_preview_text(p.data) if p.ok else p.data["message"])
+        if p.ok:
+            self.say(intro + _preview_text(p.data))
+        elif p.data["code"] == "CART_EMPTY":
+            self.say("Your cart is empty. What would you like to order?")
+        else:
+            self.say(p.data["message"])
 
     async def confirm(self, pending: dict) -> None:
         """The user said yes. This is the only place that calls place_order."""
@@ -280,8 +285,7 @@ class Turn:
         if dropped and is_yes(message):
             # The yes is probably meant for the preview the user saw earlier. Show it again rather than order:
             # the cart may have changed, and the yes may have answered something else.
-            self.say("Here is your order again, so you can check it before I place it.\n\n")
-            await self.preview()
+            await self.preview("Here is your order again, so you can check it before I place it.\n\n")
         elif pending and is_yes(message):
             await self.confirm(pending)
         elif pending and is_no(message):

@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from math import inf
 
+from ..cart import MAX_QUANTITY
 from ..catalog import Restaurant, catalog
 from .language import is_yes, without_allergy_words
 
@@ -25,6 +26,9 @@ CUISINES = {
     r"\b(desserts?|sweets?|meetha|mithai)\b": "Desserts",
 }
 SEAFOOD = {"prawn", "crab", "fish"}
+CHEAPER = "cheap|cheaper|cheapest|sasta|sasti|saste|less expensive"
+SHOW_CART = r"\b(what|show|see|view|check|is|kya)\b.*\bcart\b|\bcart\b.*\b(dikhao|dikha do|kya)\b"
+EMPTY_CART = r"\b(clear|empty|khali)\b.*\bcart\b|\bcart\b.*\b(clear|khali)\b|\bremove (everything|all)\b|\bstart over\b"
 NOT_DISH_WORDS = {"veg", "special", "combo", "large", "regular", "coastal", "bowl"}
 
 
@@ -69,8 +73,12 @@ def understand(message: str, vocabulary: set[str]) -> Request:
     mild = bool(re.search(r"\b(less spicy|not (?:too )?spicy|mild|kam (?:teekha|tikha|mirch))\b", text))
     spicy = not mild and bool(re.search(r"\b(spicy|teekha|tikha|fiery)\b", text))
     words = tokens(text)
-    digits = re.search(r"\b(\d{1,2})\b", text)
+    digits = re.search(r"\bx? ?(\d{1,2})x?\b", text)  # "4", "x4" and "4x"
     quantity = int(digits[1]) if digits else next((NUMBERS[w] for w in words if w in NUMBERS), None)
+    # "do" is two in "do dosa chahiye", but not in "kar do" or "what do you have".
+    two = re.search(r"(?<!kar )(?<!mangwa )(?<!bhej )(?<!de )\bdo ([a-z]+)", text)
+    if quantity is None and two and dish_words(tokens(two[1]), vocabulary):
+        quantity = 2
     return Request(
         terms=dish_words(words, vocabulary),
         cuisine=next((name for pattern, name in CUISINES.items() if re.search(pattern, text)), None),
@@ -143,10 +151,26 @@ class Planner:
         # The digits in a name such as "Spice House 7" are not a quantity.
         ask = understand(self.text.replace(place.name.lower(), " ") if place else self.text, self.vocabulary)
 
+        if (ask.quantity or 0) > MAX_QUANTITY:
+            return self.say(f"I can add at most {MAX_QUANTITY} of one dish. How many would you like?")
+
         # Changes to the cart.
+        if re.search(SHOW_CART, self.text):
+            return await self.preview()
+        if re.search(EMPTY_CART, self.text):
+            return await self.empty()
+        if self.cart and ask.quantity and self.about_the_cart(ask):
+            if self.says("more|extra|aur"):
+                return await self.set_quantity(ask, self.mentioned(ask)["quantity"] + ask.quantity)
+            if self.says("less|fewer|kam"):
+                return await self.set_quantity(ask, max(0, self.mentioned(ask)["quantity"] - ask.quantity))
+            if self.says("change|make|instead"):
+                return await self.set_quantity(ask, ask.quantity)
         if self.cart and self.says("remove|hata|hatao|delete"):
             return await self.remove(ask)
-        if self.says("swap|replace|change|instead") or (self.cart and ask.mild and not ask.terms):
+        if self.says("swap|replace|change|instead") or (
+            self.cart and (ask.mild or self.says(CHEAPER)) and not ask.terms and not ask.cuisine
+        ):
             return await self.swap(ask)
 
         # "From" with a name nobody has: say so, rather than guess or read its number as a quantity.
@@ -157,13 +181,19 @@ class Planner:
                 return await self.offer_closest(reason, [], {}, 1)
 
         something_to_search = (
-            place or ask.terms or ask.cuisine or ask.spicy or ask.mild or ask.limit or ask.eta or self.says("jain")
+            place
+            or ask.terms
+            or ask.cuisine
+            or ask.spicy
+            or ask.mild
+            or ask.limit
+            or ask.eta
+            or self.says(f"jain|{CHEAPER}")
         )
         if something_to_search:
             return await self.order(ask, place)
         if self.cart and ask.quantity:
-            if await self.add(self.cart["items"][-1]["dish_id"], ask.quantity, mode="set"):
-                await self.preview()
+            await self.set_quantity(ask, ask.quantity)
         elif self.cart and self.says("order|checkout|done|yes|confirm"):
             await self.preview()
         elif ask.quantity:
@@ -203,6 +233,23 @@ class Planner:
         items = self.cart["items"]
         return next((i for i in items if set(ask.terms) & set(tokens(i["name"]))), items[-1])
 
+    def about_the_cart(self, ask: Request) -> bool:
+        """True if the message names no other dish or kind of food than what is in the cart."""
+        in_cart = {word for item in self.cart["items"] for word in tokens(item["name"])}
+        return set(ask.terms) <= in_cart and not (ask.cuisine or ask.spicy or ask.mild or ask.limit)
+
+    async def set_quantity(self, ask: Request, quantity: int) -> None:
+        if quantity > MAX_QUANTITY:
+            return self.say(f"I can add at most {MAX_QUANTITY} of one dish. How many would you like?")
+        if await self.add(self.mentioned(ask)["dish_id"], quantity, mode="set"):
+            await self.preview()
+
+    async def empty(self) -> None:
+        for item in self.cart["items"] if self.cart else []:
+            if not await self.add(item["dish_id"], 0, mode="set"):
+                return
+        self.say("Your cart is empty now. What would you like to order?")
+
     async def remove(self, ask: Request) -> None:
         if not await self.add(self.mentioned(ask)["dish_id"], 0, mode="set"):
             return
@@ -219,23 +266,27 @@ class Planner:
         if ask.limit:
             self.state.limits["price"] = ask.limit
         price, eta = self.state.limits.get("price") or inf, self.state.limits.get("eta") or inf
+        cheaper = self.says(CHEAPER)
         others = self.cart["total"] - old["line_total"]
 
         menu = await self.call("get_menu", restaurant_id=restaurant["restaurant_id"])
         if not menu.ok:
             return self.say(menu.data["message"])
-        new = _best(
-            [
-                d
-                for d in menu.data["dishes"]
-                if d["dish_id"] != old["dish_id"]
-                and set(wanted) <= set(tokens(d["name"]))
-                and (not ask.mild or d["spice_level"] < old["spice_level"])
-                and (not ask.spicy or d["spice_level"] >= 3)
-                and others + d["price"] * old["quantity"] <= price
-                and d["eta_minutes"] <= eta
-            ]
-        )
+        fitting = [
+            d
+            for d in menu.data["dishes"]
+            if d["dish_id"] != old["dish_id"]
+            and set(wanted) <= set(tokens(d["name"]))
+            and (not ask.mild or d["spice_level"] < old["spice_level"])
+            and (not ask.spicy or d["spice_level"] >= 3)
+            and others + d["price"] * old["quantity"] <= price
+            and d["eta_minutes"] <= eta
+            and (not cheaper or d["price"] < old["unit_price"])
+        ]
+        if cheaper:  # stay close to what they chose: prawn curry becomes another prawn dish if there is one
+            shared = {d["dish_id"]: len(set(tokens(d["name"])) & set(tokens(old["name"]))) for d in fitting}
+            fitting = [d for d in fitting if shared[d["dish_id"]] == max(shared.values())]
+        new = _best(fitting)
         if not new:
             within = f" within ₹{price}" if price < inf else ""
             return self.say(
@@ -244,7 +295,8 @@ class Planner:
         if await self.add(new["dish_id"], old["quantity"], mode="set") and await self.add(
             old["dish_id"], 0, mode="set"
         ):
-            self.say(f"Swapped {old['name']} for {new['name']}.\n\n")
+            same = cheaper and new["name"] == old["name"]
+            self.say(f"Found a cheaper {new['name']}.\n\n" if same else f"Swapped {old['name']} for {new['name']}.\n\n")
             await self.preview()
 
     async def order(self, ask: Request, place: Restaurant | None) -> None:
@@ -273,6 +325,7 @@ class Planner:
                 "max_eta_minutes": ask.eta,
                 "min_spice": 3 if ask.spicy else None,
                 "max_spice": 1 if ask.mild else None,
+                "sort": "price" if self.says(CHEAPER) else None,
             }
             found = await self.call("search_restaurants", limit=20, **_given(filters))
             if not found.ok:
@@ -287,6 +340,8 @@ class Planner:
                         "Would you like something else from there?"
                     )
             choice = matches[0]["dishes"][0] if matches else None
+            if matches and self.says(CHEAPER):
+                choice = min((d for r in matches for d in r["dishes"]), key=lambda d: d["price"])
             unsafe_hidden = any(found.data["hidden_for_safety"].values())
 
         if choice:

@@ -456,3 +456,52 @@ async def test_a_silent_model_is_given_up_on(monkeypatch):
     monkeypatch.setattr(config.llm, "models", ["quiet"])
     with pytest.raises(llm.ModelError, match="quiet: no answer in time"):
         await llm.complete([], [], lambda text: None)
+
+
+# ---------- Everyday requests without a model ----------
+
+
+@pytest.mark.parametrize(
+    ("messages", "quantity"),
+    [
+        (["pani puri", "change to 4"], 4),
+        (["pani puri", "add one more"], 2),
+        (["pani puri", "make it 3", "2 more"], 5),
+        (["pani puri x3"], 3),
+        (["pani puri x3", "one less"], 2),
+        (["do pani puri chahiye"], 2),
+        (["pani puri mangwa do"], 1),
+    ],
+)
+async def test_the_keyword_planner_understands_quantities(db, messages, quantity):
+    user = await new_user(db, diet="veg")
+    for message in messages:
+        await talk(db, user, message)
+    items = (await view_cart(db, user))["items"]
+    assert [i["quantity"] for i in items] == [quantity] and "Pani Puri" in items[0]["name"]
+
+
+async def test_the_keyword_planner_shows_and_empties_the_cart(db):
+    user = await new_user(db, diet="veg")
+    assert "cart is empty" in (await talk(db, user, "what's in my cart?"))[0]
+    await talk(db, user, "pani puri")
+    assert "Pani Puri" in (await talk(db, user, "what's in my cart?"))[0]
+    await talk(db, user, "clear my cart")
+    assert (await view_cart(db, user))["items"] == []
+    assert (await talk(db, user, "yes"))[0] == "Your cart is empty. What would you like to order?"
+    assert await order_count(db, user) == 0
+
+
+async def test_the_keyword_planner_finds_something_cheaper(db):
+    user = await new_user(db, city="Chennai")
+    await talk(db, user, "prawn curry for 3")
+    before = (await view_cart(db, user))["items"][0]
+    await talk(db, user, "something cheaper")
+    after = (await view_cart(db, user))["items"]
+    assert [i["quantity"] for i in after] == [3] and after[0]["unit_price"] < before["unit_price"]
+
+
+async def test_the_keyword_planner_explains_the_quantity_limit(db):
+    user = await new_user(db, city="Chennai")
+    assert "at most 20" in (await talk(db, user, "25 biryanis"))[0]
+    assert (await view_cart(db, user))["items"] == []
