@@ -66,6 +66,8 @@ class Conversation:
             nonlocal reply
             if event["type"] == "text":
                 reply += event["delta"]
+            if event["type"] == "retract":
+                reply = event["text"]
             if event["type"] == "awaiting":
                 self.awaiting = event["confirmation"]
 

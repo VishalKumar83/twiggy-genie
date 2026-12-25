@@ -184,7 +184,7 @@ async def test_speech_becomes_text(http, monkeypatch):
     no_key = await http.post("/api/speech", content=WAV, headers=headers)
     assert (no_key.status_code, no_key.json()["error"]["code"]) == (503, "SPEECH_UNAVAILABLE")
 
-    said = [llm.Answer(text='"Kuch meetha"\n'), llm.Answer(text="NOTHING."), llm.ModelError("429")]
+    said = [llm.Answer('"Kuch meetha"\n', finished=True), llm.Answer("NOTHING.", finished=True), llm.ModelError("429")]
     asked = []
 
     async def answer(messages, tools, on_text):

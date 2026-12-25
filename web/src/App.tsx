@@ -107,6 +107,7 @@ function Genie({ user, onUser, onLogout }: { user: User; onUser: (u: User) => vo
       await stream<ChatEvent>('POST', '/chat', { message: text }, (e) => {
         switch (e.type) {
           case 'text': reply += e.delta; amend((m) => ({ ...m, text: m.text + e.delta })); break;
+          case 'retract': reply = e.text; amend((m) => ({ ...m, text: e.text })); break;
           case 'tool': amend((m) => ({ ...m, tools: [...m.tools!.filter((t) => t.id !== e.id), e] })); break;
           case 'cart': setCart(e.cart); break;
           case 'order': setOrder(e.order); break;

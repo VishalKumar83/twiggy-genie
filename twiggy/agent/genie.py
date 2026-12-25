@@ -152,6 +152,12 @@ class Turn:
         self.reply += text
         self.emit({"type": "text", "delta": text})
 
+    def take_back(self, kept: str) -> None:
+        """Replaces what was written so far with `kept`, on the screen too."""
+        if self.reply != kept:
+            self.reply = kept
+            self.emit({"type": "retract", "text": kept})
+
     async def call(self, name: str, /, **args) -> ToolResult:
         """Calls a tool on the MCP server and shows it in the chat."""
         shown = {"type": "tool", "id": len(self.stats.tool_calls), "name": name, "args": args}
@@ -242,9 +248,7 @@ class Turn:
         system = {"role": "system", "content": _system_prompt(self.user)}
 
         for _ in range(10):
-            answer = await llm.complete([system, *self.state.messages], tools, self.say)
-            self.stats.input_tokens += answer.input_tokens
-            self.stats.output_tokens += answer.output_tokens
+            answer = await self.whole_answer([system, *self.state.messages], tools)
             if not answer.tool_calls:
                 return
             self.state.messages.append(
@@ -263,6 +267,19 @@ class Turn:
             if previewed and self.state.pending:
                 return self.say(("\n\n" if self.reply else "") + _preview_text(previewed))
         self.say("I could not finish that. Could you tell me again, a little more simply?")
+
+    async def whole_answer(self, messages: list[dict], tools: list[dict]) -> llm.Answer:
+        """Asks the model. An answer that was cut off is taken back and asked for once more, and never acted on."""
+        kept = self.reply
+        for last_try in (False, True):
+            answer = await llm.complete(messages, tools, self.say)
+            self.stats.input_tokens += answer.input_tokens
+            self.stats.output_tokens += answer.output_tokens
+            if answer.finished and (last_try or not answer.looks_unfinished()):
+                return answer
+            log.warning("The model's answer was cut off")
+            self.take_back(kept)
+        raise llm.ModelError("the answer was cut off twice")
 
     async def _model_call(self, name: str, arguments: str, allowed: set[str]) -> ToolResult:
         if name not in allowed:

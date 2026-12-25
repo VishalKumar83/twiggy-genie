@@ -17,7 +17,13 @@ async def talk(db, user, message, engine="rules"):
     """Sends one message. Returns what Genie wrote, and its statistics."""
     events = []
     stats = await genie.chat(db, user, message, events.append, engine)
-    return "".join(e["delta"] for e in events if e["type"] == "text"), stats
+    text = ""
+    for e in events:
+        if e["type"] == "text":
+            text += e["delta"]
+        elif e["type"] == "retract":
+            text = e["text"]
+    return text, stats
 
 
 async def order_count(db, user):
@@ -326,8 +332,11 @@ def model(monkeypatch):
             turn = self.script.pop(0) if self.script else {"content": "done"}
             if isinstance(turn, int):
                 return httpx2.Response(turn, text="overloaded")
+            turn = dict(turn)
+            ending = turn.pop("ending", "stop")
             events = [
                 {"choices": [{"delta": turn}]},
+                {"choices": [{"delta": {}, "finish_reason": ending}]},
                 {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5}},
             ]
             lines = [f"data: {json.dumps(e)}\n\n" for e in events] + ["data: [DONE]\n\n"]
@@ -518,3 +527,47 @@ async def test_the_keyword_planner_says_how_to_order_in_another_city(db):
     assert "Mumbai" in reply and "change your city" in reply
     assert (await view_cart(db, user))["items"] == []
     assert "Shall I place it?" in (await talk(db, user, "a masala dosa in Bangalore"))[0]
+
+
+# ---------- Answers that are cut off ----------
+
+
+@pytest.mark.parametrize(
+    "cut_off",
+    [
+        {"content": "You are in Bengaluru! Please", "ending": None},
+        {"content": "You are in Bengaluru! Please", "ending": "stop"},
+        {"content": "You are in Bengaluru.", "ending": "length"},
+    ],
+)
+async def test_a_cut_off_answer_is_replaced_by_a_whole_one(db, model, cut_off):
+    user = await new_user(db)
+    model.script = [cut_off, {"content": "You are in Bengaluru. Tap your name to change it."}]
+    text, stats = await talk(db, user, "order in Mumbai", "llm")
+    assert text == "You are in Bengaluru. Tap your name to change it."
+    assert (stats.engine, stats.fell_back) == ("llm", False)
+    saved = (await genie.load_chat(db, user))["transcript"][-1]["text"]
+    assert saved == text
+
+
+async def test_a_whole_answer_is_not_asked_for_twice(db, model):
+    user = await new_user(db)
+    for text in ["What would you like?", "Here are two:\n1. Dosa\n2. Idli", "Enjoy! 😊", "It costs ₹250"]:
+        model.script, model.requests = [{"content": text}], []
+        assert (await talk(db, user, "hello", "llm"))[0] == text
+        assert len(model.requests) == 1
+
+
+async def test_a_cut_off_tool_call_changes_nothing(db, model):
+    user = await new_user(db)
+    broken = tool_turn(("add_to_cart", {"dish_id": "D0001", "quantity": 1})) | {"ending": None}
+    model.script = [broken, {"content": "Which dosa would you like?"}]
+    await talk(db, user, "a dosa", "llm")
+    assert (await view_cart(db, user))["items"] == []
+
+
+async def test_the_keyword_planner_takes_over_when_answers_keep_breaking_off(db, model):
+    user = await new_user(db)
+    model.script = [{"content": "Let me", "ending": None}, {"content": "Let me see", "ending": None}]
+    text, stats = await talk(db, user, "masala dosa", "llm")
+    assert stats.fell_back and text.startswith("Here's your order") and "Let me" not in text

@@ -24,6 +24,7 @@ export interface OrderView {
 export type ChatEvent =
   | { type: 'tool'; id: number; name: string; args: Record<string, unknown>; status: 'running' | 'ok' | 'error'; summary?: string; ms?: number }
   | { type: 'text'; delta: string }
+  | { type: 'retract'; text: string } // a cut-off answer is replaced by what came before it
   | { type: 'cart'; cart: CartView }
   | { type: 'order'; order: OrderView }
   | { type: 'awaiting'; confirmation: boolean }
