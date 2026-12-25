@@ -613,3 +613,28 @@ async def test_the_keyword_planner_understands_which_dish_the_model_offered(db, 
         assert stats.fell_back and "Shall I place it" in text
         items = (await view_cart(db, user))["items"]
         assert [(i["dish_id"], i["quantity"]) for i in items] == [(dish.id, 2)]
+
+
+@pytest.mark.parametrize(
+    ("offer", "reply", "expected"),
+    [
+        ("No desserts under 150. Would you like some street food or snacks instead?", "the first one", "Street Food"),
+        ("No desserts fit. Would you like something healthy or some street food?", "second one", "Street Food"),
+        ("No desserts fit. Would you like something else?", "the first one", None),
+    ],
+)
+async def test_the_keyword_planner_understands_which_kind_of_food_was_offered(db, model, offer, reply, expected):
+    """Found on the live site: it answered "Which dish would you like 1 of?"."""
+    user = await new_user(db, diet="veg", city="Mumbai")
+    model.script = [{"content": offer}, *[503 for _ in config.llm.models]]
+    await talk(db, user, "a dessert under 150", "llm")
+    text, stats = await talk(db, user, reply, "llm")
+    cart = await view_cart(db, user)
+    assert stats.fell_back
+    if expected:
+        data = await catalog(db)
+        dish = data.dishes[cart["items"][0]["dish_id"]]
+        assert data.restaurants[dish.restaurant_id].cuisine == expected and cart["total"] <= 150
+        assert "Shall I place it" in text
+    else:
+        assert text.startswith("Which dish would you like? Tell me") and not cart["items"]

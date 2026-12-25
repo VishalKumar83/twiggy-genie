@@ -145,6 +145,11 @@ class Planner:
             if await self.add(option["dish_id"], option["quantity"], replace_cart=True):
                 await self.preview()
             return
+        if picked and not picked[1].isdigit():
+            kind = self.kind_offered_by_the_model(POSITIONS[picked[1]])
+            if not kind:
+                return self.say("Which dish would you like? Tell me its name, or a kind of food.")
+            self.text = kind  # carry on as if the user had asked for it
 
         if city := other_city(self.text, self.user.city):
             return self.say(
@@ -233,6 +238,20 @@ class Planner:
                 options.append({"dish_id": dish_id, "quantity": quantity})
                 end = start - length
         return options
+
+    def kind_offered_by_the_model(self, position: int) -> str | None:
+        """The same for "some street food or something healthy?": the request it stands for, with the earlier limits."""
+        last = [turn["text"].lower() for turn in self.state.transcript[-2:]]
+        questions = re.findall(r"[^.?!\n]+\?", last[1]) if len(last) == 2 else []
+        if not questions:
+            return None
+        places = {name: at.start() for pattern, name in CUISINES.items() if (at := re.search(pattern, questions[-1]))}
+        kinds = sorted(places, key=places.get)
+        if position >= len(kinds):
+            return None
+        asked = understand(last[0], set())
+        limits = [f" under {asked.limit}" if asked.limit else "", f" in {asked.eta} minutes" if asked.eta else ""]
+        return f"{asked.quantity or 1} {kinds[position].lower()}{''.join(limits)}"
 
     async def cancel(self) -> None:
         order = next((o for o in await self.recent_orders() if o["can_cancel"]), None)
