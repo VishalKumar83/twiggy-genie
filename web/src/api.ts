@@ -22,8 +22,8 @@ async function send(method: string, path: string, body?: unknown) {
   const token = guest.get();
   const res = await fetch(`/api${path}`, {
     method,
-    headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { ...(body !== undefined && { 'Content-Type': body instanceof Blob ? body.type : 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }) },
+    body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
   }).catch(() => { throw new ApiError('You seem to be offline. Check your connection and try again.', 'OFFLINE', 0); });
   if (res.ok) return res;
   const error = (await res.json().catch(() => null))?.error;

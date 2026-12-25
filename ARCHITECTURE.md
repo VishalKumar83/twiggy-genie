@@ -88,6 +88,9 @@ Status is calculated from the time since the order was placed, and saved when re
 ### Keyword planner
 Without a model key, or when the provider fails, a small rule-based planner uses the same tools. The live site keeps taking orders, and tests run without a network or cost. It understands common English and Hinglish requests, not free conversation.
 
+### Voice
+Laptops and Android phones use the browser's speech recognition, which is free and shows words as they are spoken. In Safari on iPhones it hears one command and then nothing, so there the app records the voice, stops after a pause, and sends a WAV file to `/api/speech`. The language model writes it down, and the text goes through the same chat as typed messages. Recordings are not stored by Twiggy, but they are sent to the model provider.
+
 ### Stack
 FastAPI checks request shapes from type hints and serves streams natively. The official MCP SDK turns typed Python functions into tools with schemas. Postgres gives the transactions and unique keys that stop double orders. SQL is written by hand, so each query can be read as it runs. The web app is React.
 

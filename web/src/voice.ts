@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react';
+import { api } from './api.js';
+import { record } from './recorder.js';
 
 const Recognition = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
+// On iPhones and iPads, Safari hears the first command and then nothing, so the app records there and the server
+// turns the recording into text. Browsers without speech recognition, such as Firefox, use the same way.
+const APPLE_TOUCH = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const RECORDS = (APPLE_TOUCH || !Recognition) && Boolean(navigator.mediaDevices?.getUserMedia);
 const NOTHING_HEARD_MS = 10_000;
 const PAUSE_MS = 1_800; // a pause this long means the person has finished
 const CLOSING_MS = 1_500;
@@ -27,6 +33,7 @@ export function useVoice(handlers: Handlers) {
   const [listening, setListening] = useState(false);
   const [ready, setReady] = useState(false); // the microphone is open, so the person can talk
   const [speaks, setSpeaks] = useState(false);
+  const [writing, setWriting] = useState(false); // a recording is being turned into text
   const stopNow = useRef(() => {});
   // Safari often fails to open the microphone for a second recogniser, so one is kept and reused.
   const kept = useRef<{ r: any; running: boolean } | null>(null);
@@ -34,9 +41,35 @@ export function useVoice(handlers: Handlers) {
   const latest = useRef(handlers);
   latest.current = handlers;
 
+  const recordCommand = async () => {
+    let cancelled = false;
+    stopNow.current = () => { cancelled = true; };
+    setListening(true);
+    try {
+      const recording = await record(() => setReady(true));
+      stopNow.current = recording.stop;
+      if (cancelled) recording.stop();
+      const wav = await recording.done;
+      setReady(false);
+      if (!wav) return latest.current.onProblem(NOT_HEARD);
+      setWriting(true);
+      const { text } = await api('POST', '/speech', wav);
+      if (text) latest.current.onHeard(text);
+      else latest.current.onProblem(NOT_HEARD);
+    } catch (e) {
+      const { name, message } = e as Error;
+      latest.current.onProblem({ NotAllowedError: PROBLEMS['not-allowed'], NotFoundError: PROBLEMS['audio-capture'] }[name] ?? message);
+    } finally {
+      setListening(false);
+      setReady(false);
+      setWriting(false);
+    }
+  };
+
   const toggleMic = () => {
     if (listening) return stopNow.current();
     if (speechSynthesis.speaking) speechSynthesis.cancel();
+    if (RECORDS) return void recordCommand();
     let heard = '';
     let problem = '';
     let finished = false;
@@ -118,7 +151,7 @@ export function useVoice(handlers: Handlers) {
     speechSynthesis.speak(u);
   };
   return {
-    canListen: Boolean(Recognition), listening, ready, toggleMic, speaks,
+    canListen: Boolean(Recognition) || RECORDS, listening, ready, writing, toggleMic, speaks,
     speak: (text: string) => { if (speaks) read(text); },
     toggleSpeech: () => {
       if (speaks) speechSynthesis.cancel();

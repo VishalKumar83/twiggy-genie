@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from . import auth, cart, catalog, groups, orders
-from .agent import genie
+from .agent import genie, llm
 from .config import ROOT, config
 from .db import Db, open_db
 from .demo import ensure_demo_users
@@ -29,6 +29,7 @@ app = FastAPI(title="Twiggy Commerce API", version="1.0.0", docs_url="/api/docs"
 COOKIE = "twiggy_session"
 WEB = ROOT / "dist" / "web"
 MAX_BODY = 200_000  # bytes
+MAX_RECORDING = 600_000  # about 18 seconds of speech
 
 
 # ---------- Shared pieces that routes ask for with Depends(...) ----------
@@ -95,7 +96,8 @@ def rate_limit(per_minute: int):
 @app.middleware("http")
 async def common_headers(request: Request, call_next):
     is_mcp = request.url.path == "/mcp"
-    if int(request.headers.get("content-length") or 0) > MAX_BODY:
+    limit = MAX_RECORDING if request.url.path == "/api/speech" else MAX_BODY
+    if int(request.headers.get("content-length") or 0) > limit:
         error = AppError("INVALID_INPUT", "The request body is too large.")
         response = JSONResponse(error.to_dict(), 413)
     elif is_mcp and request.method == "OPTIONS":
@@ -342,6 +344,28 @@ async def chat(body: ChatMessage, user: CurrentUser, db: Database):
     _running.add(task)
     task.add_done_callback(_running.discard)
     return event_stream(events())
+
+
+@app.post("/api/speech", dependencies=[rate_limit(20)])
+async def speech(request: Request, user: CurrentUser):
+    """Turns a WAV recording into text, for browsers whose own speech recognition is missing or unreliable."""
+    recording = bytearray()
+    async for chunk in request.stream():
+        recording += chunk
+        if len(recording) > MAX_RECORDING:
+            raise AppError("INVALID_INPUT", "The recording is too long.", 413)
+    if recording[:4] != b"RIFF" or recording[8:12] != b"WAVE":
+        raise AppError("INVALID_INPUT", "Send a WAV recording.")
+    unavailable = AppError(
+        "SPEECH_UNAVAILABLE", "I can't listen right now. Type your order, or use the microphone on your keyboard.", 503
+    )
+    if not config.llm.api_key:
+        raise unavailable
+    try:
+        return {"text": await llm.transcribe(bytes(recording))}
+    except llm.ModelError as error:
+        log.warning("Speech failed: %s", error)
+        raise unavailable from None
 
 
 # ---------- Group orders ----------

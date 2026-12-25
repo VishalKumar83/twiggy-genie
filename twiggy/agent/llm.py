@@ -1,6 +1,7 @@
 """Talks to any language model that offers an OpenAI-compatible API, such as Gemini."""
 
 import asyncio
+import base64
 import json
 import logging
 import time
@@ -71,7 +72,9 @@ async def _ask_each_model(client: httpx2.AsyncClient, body: dict) -> httpx2.Resp
 
 async def complete(messages: list[dict], tools: list[dict], on_text: Callable[[str], None]) -> Answer:
     """Gets one answer, passing text to `on_text` as it arrives."""
-    body = {"messages": messages, "tools": tools, "stream": True, "stream_options": {"include_usage": True}}
+    body = {"messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+    if tools:
+        body["tools"] = tools
     if config.llm.reasoning_effort:
         body["reasoning_effort"] = config.llm.reasoning_effort
 
@@ -96,6 +99,22 @@ async def complete(messages: list[dict], tools: list[dict], on_text: Callable[[s
     for i, call in enumerate(answer.tool_calls):
         call["id"] = call["id"] or f"call_{time.time_ns()}_{i}"
     return answer
+
+
+LISTEN = (
+    "Write down what the person in this recording says. They are ordering food in India, in English, Hindi or a mix. "
+    "Use English letters only, so Hindi becomes Hinglish, and digits for prices. Reply with their words and nothing "
+    "else. If nobody speaks clearly, reply with NOTHING."
+)
+
+
+async def transcribe(wav: bytes) -> str:
+    """Turns a short WAV recording into text. Returns "" if no words were heard."""
+    recording = {"data": base64.b64encode(wav).decode(), "format": "wav"}
+    parts = [{"type": "text", "text": LISTEN}, {"type": "input_audio", "input_audio": recording}]
+    answer = await complete([{"role": "user", "content": parts}], [], lambda text: None)
+    text = " ".join(answer.text.split()).strip("\"'")
+    return "" if text.strip(".").upper() == "NOTHING" else text[:1000]
 
 
 def _add_piece(calls: list[dict], piece: dict) -> None:

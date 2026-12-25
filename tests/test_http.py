@@ -10,6 +10,8 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from evals import traps
+from twiggy.agent import llm
+from twiggy.config import config
 from twiggy.mcp_server import TOOL_NAMES
 
 VEG = {"diet": "veg", "allergens": [], "city": "Bengaluru"}
@@ -169,6 +171,41 @@ async def test_mcp_refuses_unknown_and_bad_arguments_instead_of_ignoring_them(ht
         assert (await call("view_cart"))["items"] == []
         assert (await call("search_restaurants", max_price=-5))["error"]["code"] == "INVALID_INPUT"
         assert (await call("place_order"))["error"]["code"] == "INVALID_INPUT"
+
+
+# ---------- Speech ----------
+
+WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + bytes(28)
+
+
+async def test_speech_becomes_text(http, monkeypatch):
+    headers = await eval_token(http)
+    assert (await http.post("/api/speech", content=WAV)).status_code == 401
+    no_key = await http.post("/api/speech", content=WAV, headers=headers)
+    assert (no_key.status_code, no_key.json()["error"]["code"]) == (503, "SPEECH_UNAVAILABLE")
+
+    said = [llm.Answer(text='"Kuch meetha"\n'), llm.Answer(text="NOTHING."), llm.ModelError("429")]
+    asked = []
+
+    async def answer(messages, tools, on_text):
+        asked.append(messages[0]["content"][1])
+        result = said.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(config.llm, "api_key", "test")
+    monkeypatch.setattr(llm, "complete", answer)
+    assert (await http.post("/api/speech", content=WAV, headers=headers)).json() == {"text": "Kuch meetha"}
+    assert (await http.post("/api/speech", content=WAV, headers=headers)).json() == {"text": ""}
+    assert (await http.post("/api/speech", content=WAV, headers=headers)).status_code == 503
+    assert asked[0]["input_audio"]["format"] == "wav"
+
+
+async def test_speech_refuses_other_files_and_long_recordings(http):
+    headers = await eval_token(http)
+    assert (await http.post("/api/speech", content=b"not audio", headers=headers)).status_code == 400
+    assert (await http.post("/api/speech", content=WAV + bytes(700_000), headers=headers)).status_code == 413
 
 
 # ---------- Group orders ----------
