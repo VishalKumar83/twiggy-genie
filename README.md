@@ -68,8 +68,6 @@ npx @modelcontextprotocol/inspector --cli https://twiggy-genie-gold.vercel.app/m
   --header "Authorization: Bearer TOKEN" --method tools/list
 ```
 
-**VS Code:** open this folder in VS Code, run **MCP: List Servers** from the command palette, start `twiggy` and paste the token when asked. The settings are in `.vscode/mcp.json`, which holds no token.
-
 **Cursor**, in `mcp.json`:
 
 ```json
@@ -90,7 +88,7 @@ npx @modelcontextprotocol/inspector --cli https://twiggy-genie-gold.vercel.app/m
 }
 ```
 
-On 25 December 2026, MCP Inspector 2.20.0 placed a full order on the live server: search, cart, preview, order, tracking and cancelling. A made-up confirmation id was refused, and so was a used one. The official Python client has been checked too. The VS Code, Cursor and Claude Desktop settings above have not been tried yet.
+On 25 December 2026, MCP Inspector 2.20.0 placed a full order on the live server: search, cart, preview, order, tracking and cancelling. A made-up confirmation id was refused, and so was a used one. The official Python client has been checked too. The Cursor and Claude Desktop settings above have not been tried yet.
 
 ### Tools
 
