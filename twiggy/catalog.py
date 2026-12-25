@@ -171,10 +171,14 @@ async def search_restaurants(db: Db, user: User, f: SearchFilters) -> dict:
         if f.min_rating and r.rating < f.min_rating:
             continue
         travel = travel_minutes(user, r)
-        place = _words(f"{r.name} {r.cuisine}")
+        # The restaurant's full name in the query means "from this restaurant". One word of the name is not enough:
+        # "biryani" must not match the desserts at "Biryani Express 31".
+        name = _words(r.name)
+        wanted = terms - name if name <= terms else terms
+        cuisine = _words(r.cuisine)
         found = []
         for dish in data.menus[r.id]:
-            if not terms <= (_words(dish.name) | place) or not _matches(dish, travel, f, max_price):
+            if not wanted <= (_words(dish.name) | cuisine) or not _matches(dish, travel, f, max_price):
                 continue
             problems = violations(user, dish, extra)
             for problem in problems:

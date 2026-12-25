@@ -273,6 +273,13 @@ async def test_a_restaurant_that_does_not_exist_is_not_guessed(db):
     assert (await view_cart(db, user))["items"] == []
 
 
+async def test_a_dish_bengaluru_lacks_is_not_swapped_for_a_dessert(db):
+    user = await new_user(db)
+    text, _ = await talk(db, user, "biryani under 250")
+    assert "could not find" in text
+    assert (await view_cart(db, user))["items"] == []
+
+
 async def test_an_expired_preview_is_shown_again(db):
     user = await new_user(db)
     await talk(db, user, "masala dosa")

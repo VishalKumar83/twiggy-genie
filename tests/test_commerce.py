@@ -57,6 +57,15 @@ async def test_search_uses_the_profile_budget_unless_a_price_is_given(db):
     assert max(d["price"] for d in await found_dishes(db, user, max_price=900)) > 200
 
 
+async def test_one_word_of_a_restaurant_name_is_not_a_dish(db):
+    # Bengaluru has no biryani. "Biryani Express 31" there sells only desserts.
+    user = await new_user(db)
+    assert await found_dishes(db, user, query="biryani") == []
+    # Its full name still finds its menu, and a cuisine still counts.
+    assert await found_dishes(db, user, query="Biryani Express 31")
+    assert await found_dishes(db, user, query="chinese noodles")
+
+
 async def test_suggestions_are_only_things_the_user_can_order(db):
     for city, has_desserts in [("Mumbai", False), ("Pune", True)]:
         prompts = (await suggestions(db, await new_user(db, city=city, diet="jain")))["prompts"]
