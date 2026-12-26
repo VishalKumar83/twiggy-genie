@@ -88,7 +88,7 @@ npx @modelcontextprotocol/inspector --cli https://twiggy-genie-gold.vercel.app/m
 }
 ```
 
-On 25 December 2026, MCP Inspector 2.20.0 placed a full order on the live server: search, cart, preview, order, tracking and cancelling. A made-up confirmation id was refused, and so was a used one. The official Python client has been checked too. The Cursor and Claude Desktop settings above have not been tried yet.
+On 25 December 2026, MCP Inspector 2.20.0 placed a full order on the live server: search, cart, preview, order, tracking and cancelling. A made-up confirmation id was refused, and so was a used one. The official Python client has been checked too. On 26 December, the command in the Claude Desktop settings was started on its own and placed and cancelled an order on the live server. It has not been tried inside the Claude Desktop app, and the Cursor settings have not been tried.
 
 ### Tools
 
@@ -185,6 +185,8 @@ What went wrong each time:
 **An allergy in everyday words.** A client that saved the allergy as "Peanut allergy", "cashew nuts" or "seafood" got no protection, because only exact names such as `peanut` were understood. The same words are now understood everywhere, including for profiles saved earlier. If no dish is labelled for an allergy, such as sesame, the search, the cart and the preview say so.
 
 **Parts of a request dropped in silence.** In long test chats, "only 2, and add something sweet" and "chicken biryani for 2 and something cold" lost a part without a word. Telling the model to mention it did not help. Now the code requires a `note` with every preview, and shows it above the order.
+
+**Hinglish the keyword planner missed.** 31 short Hinglish chats, without a model, showed that "300 rupaye tak" was ignored as a price limit and that "doodh wali cheez mat dena" (nothing with milk) was not taken as avoiding dairy. Both are fixed, along with "chaar", "dhai sau", "mirchi kam" and "isko do kar do". The dairy fix also protects chats with the model, because avoided foods are read in code before the model sees the message.
 
 **A restaurant name read as a quantity.** Intent 6 asks for "Spice House 7", which is not in the dataset. Genie read the 7 as a quantity and asked "Which dish would you like 7 of?" It now says it cannot find that restaurant and offers alternatives. A manual test found a second one: after "under 300", swapping a dish chose one at ₹341. Limits now last until the order is placed. Both have regression tests.
 

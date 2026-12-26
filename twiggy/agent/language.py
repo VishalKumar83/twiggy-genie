@@ -11,7 +11,7 @@ YES = re.compile(
     r"|checkout|check out|confirm (the |my )?order"
     # Hinglish: "haanji", "bilkul", "chalo theek hai", "order kardo", "mangwa lo"
     r"|(haan?|han)( ?ji)?|ji( haan?)?|bilkul|pakka|chalega|(chalo )?(theek|thik|sahi) (hai|h)"
-    r"|(order )?(kar ?do|karo)|mangwa ?(do|lo)"
+    r"|(order )?(kar ?do|karo)|mangwa ?(do|lo)|bhej ?do"
 )
 NO = re.compile(
     r"no|n|nope|nah|don'?t|stop|cancel|cancel it|not now|leave it"
@@ -33,7 +33,7 @@ def is_yes(message: str) -> bool:
         return True
     # "haan kar do", "yes place the order": every part must itself be a yes.
     first, _, rest = text.partition(" ")
-    return bool(re.fullmatch(r"yes|haan?|han|haanji|bilkul|ok|okay|sure", first) and YES.fullmatch(rest))
+    return bool(re.fullmatch(r"yes|haan?|han|haanji|ji|bilkul|ok|okay|sure", first) and YES.fullmatch(rest))
 
 
 def is_no(message: str) -> bool:
@@ -78,6 +78,8 @@ _AVOID = [
     re.compile(rf"\b(?:allergy|allergies)\s*:\s*{_LIST}\b"),
     # Words after the list: "nut-free", "peanut allergic", "lactose intolerant", "doodh nahi"
     re.compile(rf"\b{_LIST}[\s-]*(?:free|allergy|allergies|allergic|intolerant|intolerance|se allergy|nahi|mat)\b"),
+    # "doodh wali cheez mat dena", "kaju wala kuch nahi chahiye"
+    re.compile(rf"\b{_LIST}\s+wal[aie]\s+(?:[a-z]+\s+){{0,2}}(?:nahin?|mat)\b"),
 ]
 
 

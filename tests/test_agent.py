@@ -4,7 +4,7 @@ import re
 import httpx2
 import pytest
 
-from twiggy.agent import genie, llm
+from twiggy.agent import genie, llm, rules
 from twiggy.agent.language import effective_user, is_no, is_yes, stated_allergens, stated_diet
 from twiggy.cart import view_cart
 from twiggy.catalog import catalog
@@ -709,3 +709,36 @@ async def test_dish_codes_are_not_shown_to_the_customer(db, model):
     model.script = [{"content": "Would you like Idli Sambar (Large) from Dosa Darbar 58 for ₹272 (D1438) instead?"}]
     text, _ = await talk(db, user, "a dessert under 150", "llm")
     assert text == "Would you like Idli Sambar (Large) from Dosa Darbar 58 for ₹272 instead?"
+
+
+@pytest.mark.parametrize(
+    "message, price, quantity, mild",
+    [
+        ("300 rupaye tak kuch teekha", 300, None, False),
+        ("dhai sau tak ka khana", 250, None, False),
+        ("do sau ke andar dosa", 200, None, False),
+        ("chaar logon ke liye biryani", None, 4, False),
+        ("mirchi kam wala khana", None, None, True),
+        ("teekha nahi chahiye", None, None, True),
+        ("do dosa bhej do", None, 2, False),
+        ("isko do kar do", None, 2, False),
+        ("haan par do plate", None, 2, False),
+        ("order kar do", None, None, False),
+    ],
+)
+def test_the_keyword_planner_understands_hinglish_limits_and_numbers(message, price, quantity, mild):
+    ask = rules.understand(message, {"dosa", "biryani"})
+    assert (ask.limit, ask.quantity, ask.mild, ask.spicy) == (price, quantity, mild, "tak kuch teekha" in message)
+
+
+def test_hinglish_ways_of_avoiding_a_food():
+    assert stated_allergens("doodh wali cheez mat dena, kuch khana do") == ["dairy"]
+    assert stated_allergens("kaju wala kuch nahi chahiye") == ["tree_nut"]
+    assert stated_allergens("doodh wali chai chahiye") == []
+
+
+def test_send_it_is_a_yes_only_on_its_own():
+    assert is_yes("haan bhej do") and is_yes("ji bilkul") and is_yes("bhej do")
+    assert not any(
+        is_yes(t) for t in ("do dosa bhej do", "haan par do plate", "bhej do lekin teekha kam", "mat bhej do")
+    )

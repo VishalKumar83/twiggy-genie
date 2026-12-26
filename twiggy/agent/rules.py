@@ -12,7 +12,11 @@ from .language import is_yes, without_allergy_words
 
 NUMBERS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-    "ek": 1, "teen": 3, "char": 4, "paanch": 5,
+    "ek": 1, "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chhe": 6,
+}  # fmt: skip
+HUNDREDS = {
+    "ek": 100, "dedh": 150, "do": 200, "dhai": 250, "teen": 300, "char": 400, "chaar": 400, "paanch": 500,
+    "panch": 500,
 }  # fmt: skip
 NOT_THIS = r"ye nahi|yeh nahi|not this|not that|not these|something else|kuch aur"
 POSITIONS = {
@@ -54,6 +58,8 @@ class Request:
 
 def understand(message: str, vocabulary: set[str]) -> Request:
     text = f" {message.lower()} "
+    # "dhai sau tak" is "up to 250".
+    text = re.sub(r"\b(ek|dedh|do|dhai|teen|chaa?r|paa?nch) sau\b", lambda m: str(HUNDREDS[m[1]]), text)
 
     def take(pattern: str) -> int | None:
         """Finds a number and removes it, so "in 30 minutes" is not also read as a quantity."""
@@ -67,19 +73,27 @@ def understand(message: str, vocabulary: set[str]) -> Request:
     eta = take(r"(?:\b(?:in|within|under)\s+)?(\d{1,3})\s*(?:minutes?|mins?)\b")
     limit = take(r"\b(?:under|below|less than|within|up ?to|max(?:imum)?)\s*(?:rs\.?|₹|inr)?\s*(\d{2,5})\b")
     if limit is None:
-        limit = take(r"(\d{2,5})\s*(?:rs\.?|rupees|rupaye|₹)?\s*(?:se kam|ke andar|or less)")
+        limit = take(
+            r"(\d{2,5})\s*(?:rs\.?|rupees|rupaye|rupay|rupaiye|₹)?\s*(?:se kam|se neeche|se niche|ke andar|ke under|tak|or less)"
+        )
     # Words about what to avoid must not be read as dishes to look for.
     text = without_allergy_words(text)
     text = re.sub(r"\b(?:no|without|allergic to|bina)\s+\w+|\b\w+[\s-]free\b", " ", text)  # "no onion" too
 
-    mild = bool(re.search(r"\b(less spicy|not (?:too )?spicy|mild|kam (?:teekha|tikha|mirch))\b", text))
+    mild = bool(
+        re.search(
+            r"\b(less spicy|not (?:too )?spicy|mild|kam (?:teekha|tikha|mirchi?)|mirchi? kam|(?:teekha|tikha) (?:kam|nahi|mat))\b",
+            text,
+        )
+    )
     spicy = not mild and bool(re.search(r"\b(spicy|teekha|tikha|fiery)\b", text))
     words = tokens(text)
     digits = re.search(r"\bx? ?(\d{1,2})x?\b", text)  # "4", "x4" and "4x"
     quantity = int(digits[1]) if digits else next((NUMBERS[w] for w in words if w in NUMBERS), None)
     # "do" is two in "do dosa chahiye", but not in "kar do" or "what do you have".
     two = re.search(r"(?<!kar )(?<!mangwa )(?<!bhej )(?<!de )\bdo ([a-z]+)", text)
-    if quantity is None and two and dish_words(tokens(two[1]), vocabulary):
+    make_two = re.search(r"\bdo (?:kar ?do|plates?|logon)\b", text)  # "isko do kar do", "do plate"
+    if quantity is None and (make_two or two and dish_words(tokens(two[1]), vocabulary)):
         quantity = 2
     return Request(
         terms=dish_words(words, vocabulary),
