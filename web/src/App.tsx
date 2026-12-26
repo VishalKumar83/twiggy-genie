@@ -7,7 +7,7 @@ import { useVoice } from './voice.js';
 
 type ToolEvent = Extract<ChatEvent, { type: 'tool' }>;
 interface Entry { from: 'user' | 'genie' | 'update'; text: string; tools?: ToolEvent[] }
-interface Ideas { greeting: string; prompts: string[]; bowls: Bowl[] }
+interface Ideas { greeting: string; weather: string | null; prompts: string[]; bowls: Bowl[] }
 
 export function App() {
   const [user, setUser] = useState<User | null | undefined>(() => (returning.get() ? undefined : null));
@@ -173,6 +173,7 @@ function Genie({ user, wish, onUser, onLogout }: { user: User; wish?: string; on
           {log.length === 0 && ready && ideas && !wished && (
             <div className="empty">
               <h1>{ideas.greeting}, {user.name}. Fill your thali.</h1>
+              {ideas.weather && <p className="weather">{ideas.weather} <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather by Open-Meteo</a></p>}
               {wish && <p>Nothing like that in {user.city} fits your diet, allergies and budget right now. These do:</p>}
               {ideas.bowls.length > 0 && <ThaliPicker bowls={ideas.bowls} budget={user.budget} onAsk={say} />}
               <div className="chips">{ideas.prompts.map((p) => <button key={p} onClick={() => say(p)}>{p}</button>)}</div>

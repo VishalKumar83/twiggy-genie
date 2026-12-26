@@ -11,6 +11,7 @@ from twiggy.config import ROOT, config
 from twiggy.db import connect, local_database_url
 
 config.llm.api_key = ""  # tests never call a real model
+config.weather_url = ""  # nor the real weather
 
 
 @pytest.fixture(scope="session")

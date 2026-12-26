@@ -9,13 +9,15 @@ from dataclasses import replace
 import pytest
 
 from evals.traps import DISHES, RESTAURANTS
+from twiggy import weather
 from twiggy.auth import update_profile
 from twiggy.cart import add_to_cart, view_cart
 from twiggy.catalog import SearchFilters, catalog, get_menu, search_restaurants, travel_minutes
+from twiggy.config import config
 from twiggy.errors import AppError
 from twiggy.orders import cancel_order, place_order, preview_order, track_order
 from twiggy.profile import CITIES, DIETS, TRACKED_ALLERGENS, ProfileInput, normalise_allergens
-from twiggy.suggestions import suggestions
+from twiggy.suggestions import WEATHER, suggestions
 
 from .helpers import advance, code_of, new_user, pick
 
@@ -350,3 +352,63 @@ async def test_a_diet_in_the_query_is_dropped_only_when_every_result_meets_it(db
     assert await found_dishes(db, other, query="gluten free food") == []
     safe = await found_dishes(db, other, query="gluten free food", exclude_allergens=["gluten"])
     assert safe and all("gluten" not in d["allergens"] for d in safe)
+
+
+@pytest.fixture
+def sky(monkeypatch):
+    """Replaces the weather service: call it with the temperature and rain in every city, or with an error status."""
+    real, calls = weather.httpx2.AsyncClient, []
+
+    def set_to(celsius=25, rain=0, status=200):
+        calls.clear()
+
+        def answer(request):
+            calls.append(request)
+            place = {"current": {"temperature_2m": celsius, "precipitation": rain}}
+            return weather.httpx2.Response(status, json=[place] * len(CITIES))
+
+        transport = weather.httpx2.MockTransport(answer)
+        monkeypatch.setattr(weather.httpx2, "AsyncClient", lambda **options: real(transport=transport, **options))
+        monkeypatch.setattr(config, "weather_url", "https://weather.test")
+        monkeypatch.setattr(weather, "_good_until", 0.0)
+        return calls
+
+    return set_to
+
+
+@pytest.mark.parametrize(
+    "celsius, rain, line, idea",
+    [
+        (26, 1.2, "26°C and raining in Delhi", "street food for a rainy day"),
+        (38, 0, "38°C and hot in Delhi", "a dessert to cool down"),
+        (12, 0, "12°C and cool in Delhi", "something spicy to warm up"),
+    ],
+)
+async def test_suggestions_fit_the_weather(db, sky, celsius, rain, line, idea):
+    sky(celsius, rain)
+    found = await suggestions(db, await new_user(db, city="Delhi"))
+    assert line in found["weather"] and idea in found["prompts"]
+    assert len(found["prompts"]) == 3
+
+
+async def test_weather_ideas_are_only_things_the_user_can_order(db, sky):
+    sky(38)
+    for city in CITIES:
+        for diet in DIETS:
+            user = await new_user(db, city=city, diet=diet, allergens=["dairy", "gluten"], budget=300)
+            for text in (await suggestions(db, user))["prompts"]:
+                filters = dict(idea for ideas in WEATHER.values() for idea in ideas).get(text)
+                assert not filters or (await search_restaurants(db, user, filters))["restaurants"]
+
+
+async def test_pleasant_or_missing_weather_leaves_the_usual_ideas(db, sky):
+    user = await new_user(db)
+    usual = await suggestions(db, user)
+    assert usual["weather"] is None
+    sky(25)
+    pleasant = await suggestions(db, user)
+    assert "pleasant" in pleasant["weather"] and pleasant["prompts"] == usual["prompts"]
+    calls = sky(status=503)
+    for _ in range(3):
+        assert await suggestions(db, user) == usual
+    assert len(calls) == 1  # a service that is down is not asked again on every page load

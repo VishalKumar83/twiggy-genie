@@ -118,7 +118,7 @@ Refusals are tool errors with a stable code, such as `INVALID_INPUT`, `ALLERGEN_
 | G1 | Streaming and tool trace | Done |
 | G2 | "My usual" from past orders | Done |
 | G3 | Live tracking in chat (SSE) | Done |
-| Bonus | Hinglish, group orders by link, time-of-day suggestions | Done |
+| Bonus | Hinglish, group orders by link, suggestions by time of day and weather | Done. The weather comes from [Open-Meteo](https://open-meteo.com/), with no key. If it is slow or down, only the time of day is used |
 | Bonus | A thali to order from | Done. Tap a bowl and slide your budget. Each bowl is something this user can really order, and its lid closes when the budget is below its cheapest dish |
 | Bonus | Voice in and out | Works on a real laptop and a real iPhone. On iPhones, Safari's own speech recognition stopped after one command, so the app records the voice and Gemini turns it into text. That needs a model key |
 
@@ -252,6 +252,7 @@ Claude Code served as an active engineering partner, accelerating implementation
 | `twiggy/mcp_server.py` | The eight MCP tools |
 | `twiggy/agent/` | Genie: conversation, model calls, keyword planner |
 | `twiggy/app.py` | HTTP routes |
+| `twiggy/suggestions.py`, `weather.py` | Ideas for the time of day and the weather |
 | `twiggy/auth.py`, `db.py`, `config.py` | Logins, database, settings |
 | `web/` | The web app |
 | `evals/`, `tests/`, `scripts/` | Evals, tests and the deployment check |

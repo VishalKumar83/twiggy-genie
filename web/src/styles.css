@@ -57,7 +57,7 @@ h3 { font-size: 1.05rem; }
 .middle .food { width: 112px; height: 112px; margin: -14px; }
 .price { font-size: clamp(1.7rem, 7vw, 2.3rem); color: var(--curry-deep); }
 .picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: center; }
-@media (min-width: 861px) { .picker .thali { width: min(100%, 430px, max(290px, 100dvh - 425px)); } .log .empty { gap: 12px; } .empty h1 { font-size: 2rem; text-wrap: wrap; } .log:has(.empty) { padding-block: 16px; } }
+@media (min-width: 861px) { .picker .thali { width: min(100%, 430px, max(290px, 100dvh - 455px)); } .log .empty { gap: 12px; } .empty h1 { font-size: 2rem; text-wrap: wrap; } .log:has(.empty) { padding-block: 16px; } }
 .budget { width: min(100%, 380px); display: grid; gap: 4px; text-align: center; font-weight: 600; }
 .budget input { appearance: none; width: 100%; height: 34px; margin: 0; background: linear-gradient(to right, var(--curry) var(--at), #a87526 0) center / 100% 8px no-repeat; cursor: grab; touch-action: pan-y; }
 .budget input::-webkit-slider-thumb { appearance: none; width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--ink); background: radial-gradient(circle, #ffe7a0 0 45%, var(--haldi) 48%); }
@@ -81,6 +81,8 @@ header nav { display: flex; min-width: 0; } header nav button:last-child { overf
 .thinking i { width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 50% 22%, #c22a14 0 17%, #0000 19%), radial-gradient(circle at 26% 66%, #f2b632 0 17%, #0000 19%), radial-gradient(circle at 74% 66%, #5b9a3c 0 17%, #0000 19%), var(--brass); box-shadow: 0 0 0 1px #8a5a15; animation: turn 1.4s linear infinite; }
 @keyframes turn { to { rotate: 1turn; } }
 .empty { margin: auto 0; display: grid; gap: 18px; text-align: center; }
+.weather { font-size: .9rem; }
+.weather a { color: inherit; opacity: .75; white-space: nowrap; }
 .chips { justify-content: center; } .chips button { background: none; border: 0; border-bottom: 2px solid var(--curry); border-radius: 0; padding: 2px 4px; margin: 0 8px; min-height: 36px; white-space: normal; font-weight: 500; }
 .trace { font-size: .9rem; color: var(--muted); margin-bottom: 8px; }
 .trace summary { cursor: pointer; }

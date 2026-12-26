@@ -1,4 +1,4 @@
-"""Ideas for the current time in India, led by the user's usual order if they have one."""
+"""Ideas for the current time in India and the weather in the user's city, led by the user's usual order if they have one."""
 
 from datetime import timedelta, timezone
 
@@ -7,6 +7,7 @@ from .config import clock
 from .db import Db
 from .orders import usual_order
 from .profile import User
+from .weather import Weather, weather_in
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
 
@@ -39,6 +40,21 @@ ANY_TIME = [
     ("south indian food", SearchFilters(cuisine="South Indian")),
     ("chinese food", SearchFilters(cuisine="Chinese")),
 ]
+# When the weather is pleasant there is nothing to add to the ideas for the time of day.
+WEATHER = {
+    "rain": [
+        ("street food for a rainy day", SearchFilters(cuisine="Street Food")),
+        ("something hot and spicy", SearchFilters(min_spice=3)),
+    ],
+    "hot": [
+        ("something light and mild for the heat", SearchFilters(cuisine="Healthy", max_spice=1)),
+        ("a dessert to cool down", SearchFilters(cuisine="Desserts")),
+    ],
+    "cool": [
+        ("something spicy to warm up", SearchFilters(min_spice=3)),
+        ("a north indian dish for a cold day", SearchFilters(cuisine="North Indian")),
+    ],
+}
 
 
 # The bowls of the thali on the web page: key, label, what Genie is asked, and the search behind it.
@@ -82,10 +98,18 @@ def _for_hour(hour: int) -> tuple[str, list]:
     return "Up late?", LATE
 
 
+def _weather_line(weather: Weather, city: str) -> str:
+    sky = {"rain": "raining", "hot": "hot", "cool": "cool", "pleasant": "pleasant"}[weather.kind]
+    return f"It's {weather.celsius}°C and {sky} in {city}."
+
+
 async def suggestions(db: Db, user: User) -> dict:
     greeting, ideas = _for_hour(clock.now().astimezone(INDIA).hour)
+    weather = await weather_in(user.city)
+    for_weather = WEATHER.get(weather.kind, []) if weather else []
     prompts = []
-    for text, filters in [*ideas, *ANY_TIME]:
+    # One idea for the weather, one for the time of day, then whatever is left.
+    for text, filters in [*for_weather[:1], *ideas[:1], *for_weather[1:], *ideas[1:], *ANY_TIME]:
         # Only suggest what this user can really order in their city, with their diet, allergies and budget.
         if len(prompts) < 3 and (await search_restaurants(db, user, filters))["restaurants"]:
             prompts.append(text)
@@ -93,4 +117,10 @@ async def suggestions(db: Db, user: User) -> dict:
     usual = await usual_order(db, user)
     if usual:
         prompts.insert(0, f"My usual from {usual['restaurant_name']}")
-    return {"greeting": greeting, "usual": usual, "prompts": prompts, "bowls": await bowls(db, user)}
+    return {
+        "greeting": greeting,
+        "weather": _weather_line(weather, user.city) if weather else None,
+        "usual": usual,
+        "prompts": prompts,
+        "bowls": await bowls(db, user),
+    }

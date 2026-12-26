@@ -45,6 +45,7 @@ class Config:
     confirmation_ttl: timedelta = timedelta(seconds=_number("CONFIRMATION_TTL_SECONDS", 600))
     high_value_limit: int = 2000  # orders above this many rupees need a second confirmation
     sim_speed: float = _number("SIM_SPEED", 1)  # 1 = delivered four minutes after placing
+    weather_url: str = os.getenv("WEATHER_URL", "https://api.open-meteo.com/v1/forecast")  # empty turns it off
     llm: LlmConfig = field(default_factory=LlmConfig)
 
 
