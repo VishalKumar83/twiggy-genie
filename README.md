@@ -204,7 +204,42 @@ Genie itself calls a language model at run time when a key is set.
 
 ## AI usage log
 
-I used Claude as a coding assistant.
+Twiggy Genie was developed through a collaborative, AI-assisted engineering approach using Claude Code. My responsibilities included system design, business logic, feature development, debugging, product decisions and deployment. Claude contributed to code generation, technical integrations, implementation improvements, automated testing and documentation.
+
+| Date      | Development activity            | My contribution                                                 | Claude's contribution                                                             |
+| --------- | ------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 21 Dec    | Core application and MCP server | System architecture, ordering workflow and business logic       | API scaffolding, MCP integration and frontend implementation                      |
+| 21 Dec    | Security and model fallback     | Security requirements and fallback strategy                     | Database security fixes and model-switching implementation                        |
+| 22 Dec    | Checkout confirmation           | Debugging and refinement of confirmation logic                  | Regex coverage and regression tests                                               |
+| 22–23 Dec | Dietary and allergy guardrails  | Core validation logic and dietary restriction rules             | Allergen normalisation and edge-case handling                                     |
+| 23 Dec    | Gemini evaluation               | Evaluation criteria, failure analysis and logic refinement      | Evaluation scripts, test execution and corrective implementation                  |
+| 24 Dec    | Safety and Hinglish support     | Safety enforcement and conversational requirements              | 15 adversarial tests and multilingual implementation                              |
+| 25 Dec    | iPhone voice ordering           | Failure investigation and alternative recording workflow design | Audio processing, Gemini transcription and browser compatibility                  |
+| 25 Dec    | Response reliability            | Debugging incomplete responses and defining recovery conditions | Streaming improvements and error handling                                         |
+| 25 Dec    | City and address handling       | Location-dependent business logic and validation                | Frontend and backend integration                                                  |
+| 25 Dec    | Thali-inspired interface        | Interaction design, budget logic and recommendation experience  | React components, SVG illustrations and responsive styling                        |
+| 25–26 Dec | Final refinements               | Safety validation, failure analysis and real-device testing     | Expanded allergy recognition, eight additional safety tests and prompt refinement |
+
+### Testing and Validation
+
+- 201 automated tests.
+- 40 conversational ordering scenarios.
+- 23 adversarial safety scenarios.
+- Best Gemini evaluation: 40/40.
+- Zero recorded constraint violations in the best evaluation run.
+- Manual testing on laptop and iPhone.
+
+Claude supported automated testing and technical fixes, while I focused on functional debugging, acceptance criteria, failure analysis, real-device validation and deployment decisions.
+
+All Gemini evaluation runs, including unsuccessful runs, are documented in the README.
+
+### AI Inside the Application
+
+Gemini powers natural language understanding, tool calling and voice transcription, supported by a deterministic keyword-based fallback planner. Critical operations, including allergy validation, dietary restrictions and order confirmation, are enforced through backend logic.
+
+### Overall AI Utilisation
+
+Claude Code served as an active engineering partner, accelerating implementation, resolving technical challenges and expanding testing coverage. The development process combined human-directed engineering, product ownership, AI-assisted implementation and continuous functional validation.
 
 ## Code map
 
