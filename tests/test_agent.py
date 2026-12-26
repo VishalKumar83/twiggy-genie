@@ -677,3 +677,35 @@ async def test_what_genie_left_out_is_said_above_the_preview(db, model):
     assert text.startswith("They have no cold drinks.\n\nHere's your order")
     offered = {t["function"]["name"]: t["function"]["parameters"] for t in model.requests[0]["tools"]}
     assert offered["preview_order"]["required"] == ["note"]
+
+
+@pytest.mark.parametrize(
+    "messages, hindi",
+    [
+        (["a dessert under 150"], False),
+        (["make it two"], False),
+        (["something hot and nice"], False),
+        (["paneer tikka"], False),
+        (["kuch meetha chahiye"], True),
+        (["do dosa bhej do"], True),
+        (["कुछ मीठा"], True),
+        # Too short to tell: go by the message before it.
+        (["kuch teekha mangwa do", "paneer tikka"], True),
+        (["kuch teekha mangwa do", "show me a paneer dish instead"], False),
+    ],
+)
+async def test_the_model_is_told_which_language_to_answer_in(db, model, messages, hindi):
+    """In the model run of 26 December, 7 of 40 English messages were answered in Hinglish."""
+    user = await new_user(db)
+    for message in messages:
+        await talk(db, user, message, "llm")
+    system = model.requests[-1]["messages"][0]["content"]
+    assert ("Reply in the same way" in system) == hindi
+    assert ("Reply in plain English" in system) != hindi
+
+
+async def test_dish_codes_are_not_shown_to_the_customer(db, model):
+    user = await new_user(db)
+    model.script = [{"content": "Would you like Idli Sambar (Large) from Dosa Darbar 58 for ₹272 (D1438) instead?"}]
+    text, _ = await talk(db, user, "a dessert under 150", "llm")
+    assert text == "Would you like Idli Sambar (Large) from Dosa Darbar 58 for ₹272 instead?"

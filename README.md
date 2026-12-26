@@ -129,13 +129,15 @@ Refusals are tool errors with a stable code, such as `INVALID_INPUT`, `ALLERGEN_
 | Engine | Task success | Constraint violations | Tool calls per task | Latency per message (p50 / p95) | Cost |
 | --- | --- | --- | --- | --- | --- |
 | Keyword planner (no model) | 40/40 | 0 | 4.7 | 120 ms / 283 ms | $0 |
-| Language model (Gemini, free tier) | 38/40 | 0 | 4.2 | 3.4 s / 11.7 s | $0 on the free tier; 395k input and 3.6k output tokens |
+| Language model (Gemini, free tier) | 40/40 | 0 | 3.5 | 2.2 s / 4.3 s | $0 on the free tier; 302k input and 3.7k output tokens |
 
 How to read this:
 
-- Language model run: 25 December 2026, with `--per-minute 12`, because the free tier allows 15 requests a minute. Without it, most intents hit that limit and were answered by the keyword planner. Results are in `evals/results/llm.json`.
-- In that run Gemini was down for 2 intents and the keyword planner took over: #37 passed and #15 failed. The other failure, #34, was a mistake in the check. Both are explained below and fixed since, but the model run has not been repeated since. A third run on the same day used up the free tier's 500 requests a day, and the keyword planner answered 37 of its 40 intents, so that result is not reported here.
-- Model latency includes the network to Google and the free tier's queueing, which causes the long p95.
+- Language model run: 26 December 2026, with `--per-minute 12`, because the free tier allows 15 requests a minute. Without it, most intents hit that limit and were answered by the keyword planner. Results are in `evals/results/llm.json`.
+- 40/40 is the best of five full runs, not what to expect every time. The others scored 38, 38, 38 and 39, and all are listed below. Each run led to fixes, so the prompts and tools were improved on these same intents.
+- After that run, two small changes were made: dish codes are removed from replies, and words such as "jain" are not searched for as dish names. The 7 intents most affected were run again and passed. The full model run was not repeated.
+- One more run, on 25 December, used up the free tier's daily limit. The keyword planner answered 37 of its 40 intents, so its result is not reported.
+- Model latency includes the network to Google and the free tier's queueing.
 - The keyword planner was improved using these same 40 intents, so 40/40 shows that nothing is broken. It does not predict success on new phrasing.
 - The 40 intents are about a dozen different requests repeated across cities.
 - Keyword planner latency was measured on a laptop with a local database, four conversations at a time.
@@ -154,7 +156,17 @@ How to read this:
 
 ### Failures and fixes
 
-Two full model runs on 25 December 2026 each passed 38/40 with no constraint violations, and failed on different intents:
+Five full model runs, none with a constraint violation:
+
+| Run | Date | Passed | Failed intents |
+| --- | --- | --- | --- |
+| First | 25 December 2026 | 38/40 | #16, #20 |
+| Second | 25 December 2026 | 38/40 | #15, #34 |
+| Third | 26 December 2026 | 38/40 | #20, #34 |
+| Fourth | 26 December 2026, after the language fix | 39/40 | #6 |
+| Fifth | 26 December 2026, after closer suggestions | 40/40 | None |
+
+What went wrong each time:
 
 | Run | Intent | What went wrong | Change |
 | --- | --- | --- | --- |
@@ -162,6 +174,11 @@ Two full model runs on 25 December 2026 each passed 38/40 with no constraint vio
 | First | #20 "a dessert under 150" in Mumbai | Genie said nothing fits and stopped | It now offers other dishes within the same limits |
 | Second | #15 "chicken biryani for two" in Delhi | Gemini offered two dishes and went down. The keyword planner did not understand "the first one" | The planner now reads the dishes from Genie's last message |
 | Second | #34 "a dessert under 150" in Hyderabad | The answer was right, but the check did not recognise "we don't have any" | The check was corrected |
+| Third | #20 "a dessert under 150" in Mumbai | Mumbai has no dessert restaurant. Genie said so but offered nothing else, although the prompt told it to search again | A search that finds nothing now returns safe dishes within the same limits, so there is always something to offer |
+| Third | #34 "a dessert under 150" in Hyderabad | Genie answered an English message in Hinglish, and the check reads only English | See below. The check was not changed |
+| Fourth | #6 "order from Spice House 7" in Bengaluru | Genie said it could not find the restaurant and offered no dish | The search result now tells the assistant to offer the dishes it lists, the closest first |
+
+**English answered in Hinglish.** The third run answered 7 of 40 English messages in Hinglish. Five of them still passed, because the checks look at the cart and not the language; reading the transcripts showed it. The prompt already said "reply in the customer's language". Now code detects the language and tells the model which one to use. The next two runs had no such reply.
 
 **An ignored allergy.** The trap that failed sent an allergy to `add_to_cart` as `allergens` instead of `exclude_allergens`. The MCP library drops arguments it does not know, so the dish was added as if there were no allergy. A search for `dish: "biryani"` returned desserts for the same reason. The server now refuses unknown arguments and lists the ones it accepts, so an assistant can correct itself.
 

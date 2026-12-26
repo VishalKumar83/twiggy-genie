@@ -40,6 +40,19 @@ def is_no(message: str) -> bool:
     return bool(NO.fullmatch(_tidy(message)))
 
 
+# Everyday Hindi words that are not English ones. "do" and "main" are left out, because they are both.
+_HINDI = re.compile(
+    r"[\u0900-\u097f]|\b(hai|hain|ho|hoon|hun|nahin?|kuch|kuchh|chahiye|chaiye|mangwa\w*|manga\w*|kar(o|na|ke|do)?|mujhe|muje"
+    r"|hum\w*|aap\w*|ek|kya|kaun\w*|mein|ke|ka|ki|ko|se|bhi|aur|wal[aie]|ach?ch?[aeh]+|meeth[aie]|mith[aie]|t[ie]+kh[aie]"
+    r"|yaar|bhai|haan?|haanji|bilkul|theek|thik|sast[aie]|jaldi|kaise|kitn[aei]|kam|dikha\w*|bata\w*|khan[ae]|bhej\w*"
+    r"|lao|dedo|de do|aaj|abhi|mer[aie]|andar|bina|pehl[ai]|doosr[ai]|teesr[ai]|bhook\w*|garam|thanda|liye|raha|rahi)\b"
+)
+
+
+def is_hinglish(message: str) -> bool:
+    return bool(_HINDI.search(message.lower()))
+
+
 _AVOIDABLE = (
     "peanuts?|groundnuts?|moongphali|mungfali|mungphali|tree nuts?|nuts?|cashews?|almonds?|walnuts?|pistachios?"
     "|kaju|badam|dairy|milk|lactose|doodh|gluten|wheat|maida|soya?|eggs?|anda|shellfish|prawns?|shrimps?|crabs?|lobsters?|fish|seafood"

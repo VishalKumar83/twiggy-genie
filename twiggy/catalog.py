@@ -103,13 +103,45 @@ class SearchFilters(BaseModel):
     limit: int = Field(5, ge=1, le=50)
 
 
-_STOPWORDS = {"a", "an", "the", "some", "with", "and", "of", "food", "dish", "from", "please"}
+_STOPWORDS = {
+    "a",
+    "an",
+    "the",
+    "some",
+    "with",
+    "and",
+    "of",
+    "food",
+    "dish",
+    "from",
+    "please",
+    "dinner",
+    "lunch",
+    "breakfast",
+    "meal",
+}
 
 
 def _words(text: str) -> set[str]:
     """Lower-case words, with a plural "s" removed: "Dosas" and "dosa" match."""
     words = re.findall(r"[a-z0-9]+", text.lower())
     return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if w not in _STOPWORDS}
+
+
+def _already_met(query: str, user: User, extra: list[str]) -> str:
+    """The query without words such as "jain" or "gluten free" that no dish name contains, but only when every result
+    meets them anyway. For a user who is not Jain, "jain" stays and finds nothing, rather than being ignored."""
+
+    def free_of(match: re.Match) -> str:
+        allergens = normalise_allergens([match[1]])
+        return " " if allergens and set(allergens) <= {*user.allergens, *extra} else match[0]
+
+    text = re.sub(r"\b([a-z]+)[\s-]free\b", free_of, query.lower())
+    if user.diet == "jain":
+        text = re.sub(r"\bjain\b", " ", text)
+    if user.diet in ("veg", "jain"):
+        text = re.sub(r"\b(pure[\s-]veg|vegetarian)\b", " ", text)
+    return text
 
 
 def _dish_view(dish: Dish, travel: int) -> dict:
@@ -155,11 +187,9 @@ _RESTAURANT_ORDER = {
 }
 
 
-async def search_restaurants(db: Db, user: User, f: SearchFilters) -> dict:
-    data = await catalog(db)
-    extra = normalise_allergens(f.exclude_allergens)
-    max_price = user.budget if f.max_price is None else f.max_price
-    terms = _words(f.query or "")
+def _find(data: Catalog, user: User, f: SearchFilters, max_price: float | None, extra: list[str]) -> tuple[list, dict]:
+    """The matching restaurants, best first, and how many dishes were hidden because they are unsafe for the user."""
+    terms = _words(_already_met(f.query or "", user, extra))
     hidden = {"allergen": 0, "diet": 0}
     results = []
 
@@ -190,6 +220,37 @@ async def search_restaurants(db: Db, user: User, f: SearchFilters) -> dict:
             dishes = [_dish_view(d, travel) for d in found[:5]]
             results.append({**_restaurant_view(user, r), "matching_dish_count": len(found), "dishes": dishes})
     results.sort(key=_RESTAURANT_ORDER[f.sort])
+    return results, hidden
+
+
+def _instead(data: Catalog, user: User, f: SearchFilters, max_price: float | None, extra: list[str]) -> list[str]:
+    """Notes for a search that found nothing: what the assistant can offer. Told only "nothing matches", it tends to
+    stop there and leave the customer with no next step."""
+
+    def three(limit: float | None, **changes) -> str:
+        found, _ = _find(data, user, f.model_copy(update=changes), limit, extra)
+        best = [(r["name"], r["dishes"][0]) for r in found[:3]]
+        return "; ".join(f"{d['name']} from {name}, ₹{d['price']} ({d['dish_id']})" for name, d in best)
+
+    notes = []
+    if max_price is not None and (dearer := three(None, sort="price")):
+        notes.append(f"There are matches above ₹{max_price:g}. The cheapest: {dearer}.")
+    # The closest first: "paneer biryani" becomes another paneer dish, then another biryani, then anything.
+    for word in [*re.findall(r"[a-z]{3,}", (f.query or "").lower()), None]:
+        if (word is None or _words(word)) and (offers := three(max_price, query=word, cuisine=None)):
+            notes.append(f"Within the same limits you can offer: {offers}.")
+            break
+    else:
+        if max_price is not None and (cheapest := three(None, query=None, cuisine=None, sort="price")):
+            notes.append(f"Nothing else costs ₹{max_price:g} or less. The cheapest dishes of any kind: {cheapest}.")
+    return notes
+
+
+async def search_restaurants(db: Db, user: User, f: SearchFilters) -> dict:
+    data = await catalog(db)
+    extra = normalise_allergens(f.exclude_allergens)
+    max_price = user.budget if f.max_price is None else f.max_price
+    results, hidden = _find(data, user, f, max_price, extra)
 
     notes = []
     if hidden["allergen"]:
@@ -206,8 +267,10 @@ async def search_restaurants(db: Db, user: User, f: SearchFilters) -> dict:
         notes.append(f"The user's default budget of ₹{user.budget} was applied as the price limit.")
     if not results:
         notes.append(
-            "Nothing matches. Tell the user, or relax a preference with their agreement. Never relax allergens or diet."
+            "Nothing matches. Tell the user, and in the same reply offer dishes named below. Relax a preference only with "
+            "their agreement, and never allergens or diet."
         )
+        notes += _instead(data, user, f, max_price, extra)
     return {
         "total_restaurants": len(results),
         "restaurants": results[: f.limit],

@@ -307,3 +307,46 @@ async def test_100_random_searches_agree_with_the_dataset(db):
 def test_allergies_are_understood_in_everyday_words(words, expected):
     """Found by testing: "Peanut allergy" was saved as an allergen no dish has, so nothing was blocked."""
     assert normalise_allergens(words) == expected
+
+
+@pytest.mark.parametrize("filters", [{"cuisine": "Desserts", "max_price": 150}, {"query": "pizza", "max_price": 120}])
+async def test_a_search_that_finds_nothing_says_what_to_offer_instead(db, filters):
+    """In the model run of 26 December, Genie said Mumbai has no desserts, which is true, and offered nothing else."""
+    user = await new_user(db, city="Mumbai", diet="veg", allergens=["tree_nut"])
+    dishes = (await catalog(db)).dishes
+    result = await search_restaurants(db, user, SearchFilters(**filters))
+    assert result["restaurants"] == []
+    offered = [dishes[i] for i in re.findall(r"\((D\d+)\)", " ".join(result["notes"]))]
+    assert offered
+    for dish in offered:
+        assert dish.price <= filters["max_price"] and dish.veg_type == "veg" and "tree_nut" not in dish.allergens
+
+
+async def test_a_search_says_when_only_the_price_limit_is_in_the_way(db):
+    user = await new_user(db, city="Hyderabad", diet="veg", allergens=["tree_nut"])
+    notes = (await search_restaurants(db, user, SearchFilters(query="idli", max_price=150)))["notes"]
+    assert any("matches above ₹150. The cheapest: Idli Sambar" in n and "₹184" in n for n in notes)
+    notes = (await search_restaurants(db, user, SearchFilters(cuisine="Desserts", max_price=150)))["notes"]
+    assert not any("matches above" in n for n in notes)  # Hyderabad has no dessert restaurant
+    assert any("The cheapest dishes of any kind" in n and "₹184" in n for n in notes)
+
+
+async def test_the_closest_dishes_are_suggested_first(db):
+    user = await new_user(db, city="Pune", diet="veg", allergens=[], budget=400)
+    notes = (await search_restaurants(db, user, SearchFilters(query="paneer biryani")))["notes"]
+    offers = next(n for n in notes if n.startswith("Within the same limits")).split("; ")
+    assert len(offers) == 3 and all("Paneer" in offer for offer in offers)
+    notes = (await search_restaurants(db, user, SearchFilters(query="Spice House 7")))["notes"]
+    assert any(n.startswith("Within the same limits") for n in notes)  # an unknown restaurant still gets offers
+
+
+async def test_a_diet_in_the_query_is_dropped_only_when_every_result_meets_it(db):
+    """In the model runs of 26 December, "jain food, gluten free" was searched for as a dish name and found nothing."""
+    jain = await new_user(db, city="Chennai", diet="jain", allergens=["gluten"], budget=500)
+    dishes = await found_dishes(db, jain, query="jain gluten-free dinner")
+    assert dishes and all(d["jain_friendly"] and "gluten" not in d["allergens"] for d in dishes)
+    other = await new_user(db, city="Chennai", diet="veg", allergens=[], budget=500)
+    assert await found_dishes(db, other, query="jain food") == []
+    assert await found_dishes(db, other, query="gluten free food") == []
+    safe = await found_dishes(db, other, query="gluten free food", exclude_allergens=["gluten"])
+    assert safe and all("gluten" not in d["allergens"] for d in safe)
